@@ -424,7 +424,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261126-152511">
+<meta name="rcr-build" content="20261130-075025">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +432,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1795728166623">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796046559741">
 </head>
 <body>
 <div id="app">
@@ -533,6 +533,9 @@ const DEF = {
   devTypes: ['Laptop', 'Desktop', 'All-in-One', 'Custom PC Build', 'MacBook', 'iMac / Mac', 'Tablet', 'Phone', 'Printer', 'Network / Router', 'Game Console', 'Other'],
   shopPhone: '(682) 308-6824', shopEmail: 'rapidcomrepair@gmail.com', shopWeb: 'rapidcomrepair.com', shopAddr: ADDRS[0],
   reviewLink: '', goal: 0, ledgerPath: 'Ledger/2026_RCR_Ledger Rebuilt.xlsx', priceSheet: 'RCR Pricing Sheet.xlsx',
+  shopAddrText: '9800 Hillwood Pkwy, Suite 140, Fort Worth, TX 76177',
+  msgInvite: '{hello}, would you like to bring in your {device} to {shopAddr} for an inspection/diagnosis?',
+  msgInviteVisit: '{hello}, this is Rapid Computer Repair about your {device}. When would be a good time for us to come out and take a look?',
   msgQuote: 'Hi {first}, here is your quote from Rapid Computer Repair{forDevice}:\n{lines}\nTotal: {total}{depositLine}\n{benchLine}Reply or call {shopPhone} to get it booked in. Thanks!',
   terms: '• The estimate may change once the device is opened. We will contact you for approval before doing any work beyond the approved amount.\n' +
          '• Please back up your data. Rapid Computer Repair is not responsible for loss of data, software or settings.\n' +
@@ -1060,7 +1063,7 @@ function followItems() {
   for (const p of DB.parts) if (num(p.qty) <= num(p.min) && !DB.orders.some(o => o.invId === p.id && !['received', 'cancelled'].includes(o.status))) out.push({ sev: 1, ic: '📉', grp: 'Low stock', tx: `${p.name}`, s: `${num(p.qty)} left (minimum ${num(p.min)})${p.supplier ? ' · ' + p.supplier : ''}`, ac: `<button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button><button class="btn sm" onclick="ebaySearch(${js(partWords(p.name))})">🛒 eBay</button>` });
   for (const l of DB.leads || []) if (leadSt(l) === 'new' && leadAge(l) <= 7) { const p = digits(l.phone).slice(-10); out.push({ sev: 2, ic: '🎯', grp: 'New website leads', tx: `${l.name || l.email || fmtPhone(l.phone)}`, s: `Reached out ${leadAge(l) <= 0 ? 'today' : plural(leadAge(l), 'day') + ' ago'} · ${[fmtPhone(l.phone), l.email].filter(Boolean).join(' · ')}`, ac: `${p.length === 10 ? `<a class="btn sm" href="tel:${p}" onclick="leadTouch('${l.id}','Called')">📞 Call</a><a class="btn sm" href="sms:+1${p}?body=${encodeURIComponent(fillLead(S().msgLead, l))}" onclick="leadTouch('${l.id}','Texted')">💬 Text</a>` : ''}<button class="btn sm" onclick="go('leads')">Leads →</button>` }); }
   for (const q of DB.quotes || []) { const d = daysSince(q.created), p = digits(q.phone).replace(/^1(?=\d{10}$)/, '');      // 🌐 website requests nobody has answered yet
-    if (q.src === 'web' && q.status === 'open' && !q.sentAt && d <= 14) out.push({ sev: 3, ic: '🌐', grp: 'New quote requests from the website', tx: `${q.name || fmtPhone(q.phone) || q.email || 'No name'} — ${q.need || quoteDev(q) || 'quote request'}`, s: esc(`${d <= 0 ? 'Today' : plural(d, 'day') + ' ago'}${q.webPref ? ' · ' + q.webPref : ''}${q.issue ? ' · “' + q.issue.slice(0, 80) + (q.issue.length > 80 ? '…' : '') + '”' : ''}`), ac: `<button class="btn sm pri" onclick="quoteModal('${q.id}')">💲 Price it</button>${p.length === 10 ? `<a class="btn sm" href="tel:${p}">📞 Call</a><a class="btn sm" href="sms:${p}">💬 Text</a>` : ''}` }); }
+    if (q.src === 'web' && q.status === 'open' && !q.sentAt && d <= 14) out.push({ sev: 3, ic: '🌐', grp: 'New quote requests from the website', tx: `${q.name || fmtPhone(q.phone) || q.email || 'No name'} — ${q.need || quoteDev(q) || 'quote request'}`, s: esc(`${d <= 0 ? 'Today' : plural(d, 'day') + ' ago'}${q.webPref ? ' · ' + q.webPref : ''}${q.issue ? ' · “' + q.issue.slice(0, 80) + (q.issue.length > 80 ? '…' : '') + '”' : ''}`), ac: `<button class="btn sm pri" onclick="quoteModal('${q.id}')">💲 Price it</button>${p.length === 10 ? `<a class="btn sm" href="tel:${p}">📞 Call</a><button class="btn sm" onclick="quoteInvite('${q.id}')">💬 Text</button>` : ''}` }); }
   for (const q of DB.quotes || []) { const d = daysSince(q.sentAt || q.created); if (q.status === 'open' && d >= 3 && d <= 30 && (q.sentAt || q.src !== 'web')) out.push({ sev: 1, ic: '💲', grp: 'Quotes not booked in yet', tx: `${q.name || fmtPhone(q.phone) || 'No name'} — ${quoteDev(q) || 'quote'} — ${money(q.total)}`, s: `Quoted ${plural(d, 'day')} ago${q.lastFollow ? ' · followed up ' + fmtTs(q.lastFollow) : ''}`, ac: `${digits(q.phone).length >= 10 ? `<button class="btn sm" onclick="quoteSend('${q.id}','text',true)">💬 Follow up</button>` : ''}<button class="btn sm" onclick="quoteModal('${q.id}')">Open</button><button class="btn sm" onclick="quoteStatus('${q.id}','lost')">Not interested</button>` }); }
   for (const a of DB.tasks) if (!a.done && a.due && a.due <= td) out.push({ sev: a.due < td ? 2 : 1, ic: '✅', grp: 'Tasks due', tx: a.text, s: a.due < td ? 'Due ' + fmtD(a.due) : 'Due today', ac: `<button class="btn sm" onclick="toggleTask('${a.id}')">Done</button>` });
   return out.sort((a, b) => b.sev - a.sev);
@@ -2429,6 +2432,32 @@ function quoteText(q) {
   return (S().msgQuote || DEF.msgQuote).replace(/\{(\w+)\}/g, (m, k) => map[k] ?? m);
 }
 
+/* First text to a quote request that has no price yet: "Good morning, Amy, would you like to bring in your laptop to <address>
+   for an inspection/diagnosis?" — or, when they asked for a home / office visit, the msgInviteVisit text instead. */
+function qDeviceWord(q) {
+  const tests = [[/macbook/i, 'MacBook'], [/\bimac\b/i, 'iMac'], [/\biphone\b/i, 'iPhone'], [/\bipad\b/i, 'iPad'], [/chromebook/i, 'Chromebook'],
+    [/\b(xbox|playstation|ps[345]|nintendo|switch|console)\b/i, 'console'], [/\b(tablet|galaxy tab|surface go)\b/i, 'tablet'], [/\bphone\b/i, 'phone'],
+    [/\b(laptop|notebook|x360|envy|pavilion|spectre|elitebook|probook|omen|thinkpad|ideapad|yoga|legion|latitude|inspiron|xps|vostro|zenbook|vivobook|rog|tuf|aspire|nitro|predator|swift|surface (laptop|book|pro)|galaxy book|blade)\b/i, 'laptop'],
+    [/\b(desktop|tower|all.in.one|gaming pc|custom (pc|build)|optiplex|prodesk|elitedesk|thinkcentre)\b/i, 'desktop'], [/\bmac\b/i, 'Mac'], [/\b(pc|computer)\b/i, 'computer']];
+  for (const src of [[q.need, q.make, q.model].join(' '), q.issue]) { if (!src) continue; for (const [rx, w] of tests) if (rx.test(src)) return w; }
+  return 'device';
+}
+const qVisit = q => /home visit|office visit|house call|on.?site|come (out|to)/i.test([q.need, q.webPref, q.delivery].join(' '));
+function inviteText(q, when = new Date()) {
+  const h = when.getHours(), part = h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening', fn = String(q.name || '').trim() ? first(q.name) : '';
+  const map = { hello: `Good ${part}${fn ? ', ' + fn : ''}`, first: fn, name: q.name || '', device: qDeviceWord(q), shopAddr: S().shopAddrText || DEF.shopAddrText, shopPhone: S().shopPhone };
+  const k = qVisit(q) ? 'msgInviteVisit' : 'msgInvite';
+  return (S()[k] || DEF[k]).replace(/\{(\w+)\}/g, (m, x) => map[x] ?? m);
+}
+function quoteInvite(id) {
+  const q = (DB.quotes || []).find(x => x.id === id); if (!q) return;
+  const ph = digits(q.phone).replace(/^1(?=\d{10}$)/, '');
+  if (ph.length !== 10) return toast('Add the customer\'s phone number first.', 'err');
+  launch(`sms:+1${ph}?body=${encodeURIComponent(inviteText(q))}`);
+  upsert('quotes', { ...q, lastFollow: nowISO(), notes: [...(q.notes || []), { t: nowISO(), x: qVisit(q) ? 'Texted to set up a visit' : 'Texted an invite to bring it in' }] });
+  render();
+}
+
 let QT = null;          // the quote open in the quote window
 function quoteModal(id, pre) {
   document.body.classList.remove('navopen');
@@ -2537,6 +2566,18 @@ function qSave(close) {
 // Text / email / copy a quote: from the open quote window (id null) or straight from a list (id). followUp = the short "still interested?" text.
 function quoteSend(id, how, followUp) {
   let q;
+  if (!id && QT) {                                   // nothing priced yet → send the "bring it in" invite instead of a quote
+    qRead();
+    if (!QT.lines.length) {
+      const body = inviteText(QT), ph = digits(QT.phone).replace(/^1(?=\d{10}$)/, '');
+      if (how === 'text') { if (ph.length !== 10) return toast('Add the customer\'s phone number first.', 'err'); launch(`sms:+1${ph}?body=${encodeURIComponent(body)}`); }
+      else if (how === 'email') { if (!QT.email) return toast('Add the customer\'s email first.', 'err'); launch(`mailto:${encodeURIComponent(QT.email)}?subject=${encodeURIComponent('Your repair request — Rapid Computer Repair')}&body=${encodeURIComponent(body + sig())}`); }
+      else copyText(body, 'Message');
+      const saved = (DB.quotes || []).find(x => x.id === QT.id);
+      if (saved && how !== 'copy') { const upd = { ...saved, lastFollow: nowISO(), notes: [...(saved.notes || []), { t: nowISO(), x: `Invite to bring it in ${how === 'text' ? 'texted' : 'emailed'}` }] }; upsert('quotes', upd); QT.upd = upd.upd; QT.notes = upd.notes; }
+      return;
+    }
+  }
   if (id) q = (DB.quotes || []).find(x => x.id === id);
   else { if (!qSave(false)) return; q = (DB.quotes || []).find(x => x.id === QT.id); }
   if (!q) return;
@@ -2590,7 +2631,7 @@ function quotesBody() {
       <div class="small muted">${[quoteDev(q), web ? q.need : '', web ? '' : q.issue].filter(Boolean).map(esc).join(' · ') || 'No device'} · ${d <= 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'}${q.sentAt ? ' · sent' : ''}${q.lastFollow ? ' · followed up ' + esc(fmtTs(q.lastFollow)) : ''}${web && q.webPref ? ' · ' + esc(q.webPref) : ''}</div>
       ${web && q.issue ? `<div class="small" style="margin-top:3px">“${esc(q.issue.slice(0, 160))}${q.issue.length > 160 ? '…' : ''}”</div>` : ''}
       <div class="small" style="margin-top:3px">${(q.lines || []).map(l => esc(qLabel(l))).join(' + ')}${(q.lines || []).some(l => l.auto) ? ' <span class="muted">(suggested)</span>' : ''}</div>
-      <div class="acts">${p.length === 10 ? `<a class="btn sm" href="tel:${p}">📞 Call</a>${unpriced ? `<a class="btn sm" href="sms:${p}">💬 Text</a>` : `<button class="btn sm" onclick="quoteSend('${q.id}','text',${q.sentAt ? 'true' : 'false'})">💬 ${q.sentAt ? 'Follow up' : 'Text quote'}</button>`}` : ''}${unpriced && q.status === 'open' ? `<button class="btn sm pri" onclick="quoteModal('${q.id}')">💲 ${(q.lines || []).length ? 'Check & send' : 'Price it'}</button>` : ''}
+      <div class="acts">${p.length === 10 ? `<a class="btn sm" href="tel:${p}">📞 Call</a>${unpriced ? `<button class="btn sm" onclick="quoteInvite('${q.id}')" title="Text them: ${esc(inviteText(q))}">💬 Text</button>` : `<button class="btn sm" onclick="quoteSend('${q.id}','text',${q.sentAt ? 'true' : 'false'})">💬 ${q.sentAt ? 'Follow up' : 'Text quote'}</button>`}` : ''}${unpriced && q.status === 'open' ? `<button class="btn sm pri" onclick="quoteModal('${q.id}')">💲 ${(q.lines || []).length ? 'Check & send' : 'Price it'}</button>` : ''}
         <button class="btn sm" onclick="quoteModal('${q.id}')">Open</button>${q.status === 'open' ? `<button class="btn sm ok" onclick="qCheckin('${q.id}')">🛠️ Check in</button>` : ''}<button class="btn sm" onclick="quoteMenu('${q.id}')">⋯</button></div></div>`; }).join('');
 }
 
@@ -3944,6 +3985,7 @@ function vSettings() {
     <p class="small muted">${invInfo.files.length ? 'Loaded: ' + esc(invInfo.files.join(', ')) + ' · ' + INV.length + ' invoices' + (invInfo.loadedAt ? ' · ' + fmtTs(invInfo.loadedAt) : '') : ''}${invInfo.errors.length ? '<br><span class="down">' + esc(invInfo.errors.join(' · ')) + '</span>' : ''}</p></div>
   <div class="card"><h3>🏪 Shop</h3><form class="f" onsubmit="return false" onchange="saveSettings(formData(this));toast('Saved')">
     <label class="full">Address on printed tickets<select name="shopAddr">${ADDRS.map(a => `<option ${a === s.shopAddr ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+    <label class="full">Address in text messages<input name="shopAddrText" value="${esc(s.shopAddrText || DEF.shopAddrText)}"></label>
     <label>Phone<input name="shopPhone" type="tel" inputmode="tel" value="${esc(fmtPhone(s.shopPhone))}"></label><label>Email<input name="shopEmail" value="${esc(s.shopEmail)}"></label>
     <label>Website<input name="shopWeb" value="${esc(s.shopWeb)}"></label><label>Monthly sales goal $<input name="goal" inputmode="decimal" value="${esc(s.goal || '')}" placeholder="optional"></label>
     <label class="full">Google review link<input name="reviewLink" value="${esc(s.reviewLink)}" placeholder="https://g.page/r/…/review"></label></form>
@@ -3953,7 +3995,7 @@ function vSettings() {
     <label>Next ticket number<input name="nextTicket" type="number" value="${esc(s.nextTicket)}"></label><label>Pickup reminder after (days)<input name="staleDays" type="number" value="${esc(s.staleDays)}"></label></form></div>
   <div class="card"><h3>💬 Message templates</h3><p class="small muted">Used by the "Copy … text" buttons. Fill-ins: {first} {name} {device} {no} {estimate} {estimateLine} {total} {diag} {review} {shopPhone} {readyDate} {readyDays}</p>
     <form class="f" onsubmit="return false" onchange="saveSettings(formData(this));toast('Saved')">
-    ${[...MSG_TYPES, ['msgAppt', 'Appointment reminder (emailed the day before by the 🤖 RCR Helper) — fill-ins {first} {type} {when} {addrLine} {shopPhone}'], ['msgLead', 'Website lead follow-up (Leads page)'], ['msgQuote', 'Price quote (Quotes) — fill-ins {forDevice} {lines} {total} {depositLine} {benchLine}']].map(([k, l]) => `<label class="full">${l}<textarea name="${k}" rows="2">${esc(s[k])}</textarea></label>`).join('')}</form></div>
+    ${[...MSG_TYPES, ['msgAppt', 'Appointment reminder (emailed the day before by the 🤖 RCR Helper) — fill-ins {first} {type} {when} {addrLine} {shopPhone}'], ['msgLead', 'Website lead follow-up (Leads page)'], ['msgInvite', 'Invite to bring it in (💬 Text on a quote request with no price yet) — fill-ins {hello} = "Good morning, Amy" (morning / afternoon / evening by the clock) {device} {shopAddr} {first} {shopPhone}'], ['msgInviteVisit', 'Same, when they asked for a home or office visit — same fill-ins'], ['msgQuote', 'Price quote (Quotes) — fill-ins {forDevice} {lines} {total} {depositLine} {benchLine}']].map(([k, l]) => `<label class="full">${l}<textarea name="${k}" rows="2">${esc(s[k])}</textarea></label>`).join('')}</form></div>
   ${robotCard()}
   <div class="card"><h3>🧾 Printed check-in ticket terms</h3><p class="small muted">Printed on every repair ticket. These are a starting point — not reviewed by a lawyer.</p>
     <form class="f" onsubmit="return false" onchange="saveSettings(formData(this));toast('Saved')"><label class="full"><textarea name="terms" rows="8">${esc(s.terms)}</textarea></label></form></div>
