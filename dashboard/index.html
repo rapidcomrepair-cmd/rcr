@@ -424,7 +424,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261130-075453">
+<meta name="rcr-build" content="20261130-080536">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +432,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796046844050">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796047466982">
 </head>
 <body>
 <div id="app">
@@ -2652,7 +2652,7 @@ const WQ_FIELDS = [                                   // [field, label pattern] 
   ['model', /^(model( of (the|your))?( device)?|device model)\s*:?$/i],
   ['delivery', /^(how would you like to get it to us\??|best way to get it to us\??|drop.?off.*|dropdown\s*field)$/i],
   ['contact', /^(best way to reach you\??|contact (method|preference).*|dropdown\s*field\s*2)$/i]];
-const WQ_Q = '(wix OR "form submission" OR "new submission" OR "submitted" OR quote OR "intake form") ("need help with" OR "give us more details" OR "what\'s going on" OR "get a quote" OR "RCR Intake Form" OR "best way to reach you") newer_than:';
+const WQ_Q = '(wix OR "form submission" OR "new submission" OR "submitted" OR quote OR "intake form") ("need help with" OR "give us more details" OR "what\'s going on" OR "get a quote" OR "RCR Intake Form" OR "best way to reach you") -in:draft -in:sent -in:chats newer_than:';
 const wqSeen = () => { try { return JSON.parse(localStorage.getItem('rcr-wq-done') || '{}'); } catch { return {}; } };
 function wqParse(text) {
   const lines = String(text).split(/\r?\n/).map(l => l.replace(/ /g, ' ').trim()).filter(Boolean), R = {};
@@ -2692,6 +2692,32 @@ function wqLabor(R) {
   return pick ? [{ kind: 'labor', job: pick.job, desc: 'Labor – ' + pick.job, cost: '', price: pick.price.toFixed(2), auto: true }] : [];
 }
 const WQ = { busy: false, at: 0 };
+const WQ_TWIN_MS = 30 * 864e5;
+const wqKey = q => (q.email || digits(q.phone)) + '|' + (q.issue || '').trim().toLowerCase();
+const wqRank = q => (q.status === 'ticket' ? 4 : 0) + ((q.lines || []).some(l => !l.auto) ? 2 : 0) + (q.sentAt ? 1 : 0);
+// Website quotes that are the same request twice (same contact + same text within 30 days) are merged into one: the one that got
+// furthest (became a ticket > priced > sent), else the oldest, keeps everything; the others' notes, texts and follow-ups move onto it.
+function wqDedupe() {
+  const groups = {};
+  for (const q of DB.quotes || []) if (q.src === 'web' && (q.email || digits(q.phone)) && q.issue) (groups[wqKey(q)] = groups[wqKey(q)] || []).push(q);
+  let n = 0;
+  for (const g of Object.values(groups)) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => wqRank(b) - wqRank(a) || (a.created || '').localeCompare(b.created || ''));
+    const keep = JSON.parse(JSON.stringify(g[0])); let m = 0;
+    for (const d of g.slice(1)) {
+      if (Math.abs(Date.parse(d.created) - Date.parse(keep.created)) >= WQ_TWIN_MS || (d.status === 'ticket' && keep.status === 'ticket')) continue;
+      const imp = x => /^🌐 Quote request from the website/.test(x.x);
+      keep.notes = [...(keep.notes || []), ...(d.notes || []).filter(x => !imp(x) && !(keep.notes || []).some(k => k.t === x.t && k.x === x.x))].sort((a, b) => a.t.localeCompare(b.t));
+      for (const f of ['sentAt', 'lastFollow']) if (d[f] && (!keep[f] || d[f] > keep[f])) keep[f] = d[f];
+      if (d.contact && keep.webPref && !keep.webPref.includes(d.contact)) keep.webPref += ' / ' + d.contact;
+      removeRec('quotes', d.id); n++; m++;
+    }
+    if (m) upsert('quotes', keep);
+  }
+  if (n) { render(); console.info('Merged', n, 'duplicate website quote(s)'); }
+  return n;
+}
 async function wqCheck(quiet) {
   if (!HOSTED) return quiet || toast('Website requests are checked from the web app (your phone, or rapidcomrepair-cmd.github.io/rcr on a computer).', 'err');
   if (!RCRDrive.hasGmail()) return quiet || gmailSetup();
@@ -2702,13 +2728,15 @@ async function wqCheck(quiet) {
     for (const id of ids) {
       if (have.has(id) || seen[id]) continue;
       const m = await RCRDrive.gmail('messages/' + id + '?format=full');
+      // the shop's own drafts and sent mail (a reply to a request quotes the whole request) are never new requests — 2026-11-30: 4 draft replies became 4 duplicate quotes
+      if ((m.labelIds || []).some(l => l === 'DRAFT' || l === 'SENT')) { seen[id] = 'skip'; continue; }
       const subj = (m.payload.headers || []).find(h => /^subject$/i.test(h.name))?.value || '', when = +m.internalDate || Date.now();
       const R = wqParse(subj + '\n' + mailText(m.payload));
       const ok = (R.email || digits(R.phone).length >= 10) && (R.need || R.details);
       seen[id] = ok ? 'quote' : 'skip';
       if (!ok) continue;
-      // the same request sent twice (double tap on "Send"): same phone/email + same text within 3 hours → one quote
-      const twin = (DB.quotes || []).concat(added).find(q => q.src === 'web' && ((R.email && q.email === R.email) || (R.phone && q.phone === R.phone)) && (q.issue || '') === (R.details || '') && Math.abs(Date.parse(q.created) - when) < 3 * 36e5);
+      // the same request twice (double tap on "Send", a re-sent or forwarded copy): same phone/email + same text within 30 days → one quote
+      const twin = (DB.quotes || []).concat(added).find(q => q.src === 'web' && ((R.email && q.email === R.email) || (R.phone && q.phone === R.phone)) && (q.issue || '') === (R.details || R.need || '') && Math.abs(Date.parse(q.created) - when) < WQ_TWIN_MS);
       if (twin) { if (R.contact && twin.webPref && !twin.webPref.includes(R.contact)) { twin.webPref += ' / ' + R.contact; if (!added.includes(twin)) upsert('quotes', twin); } continue; }
       const dev = wqDevice([R.model, R.details, R.need].filter(Boolean).join(' ')), lines = wqLabor(R);
       if (R.model && !dev.model) dev.model = R.model.replace(new RegExp('^' + (dev.make || '§') + '\\s*', 'i'), '').slice(0, 60);   // the form's own "Model of the device" box
@@ -2720,6 +2748,7 @@ async function wqCheck(quiet) {
     }
     try { const k = Object.keys(seen); if (k.length > 500) k.slice(0, k.length - 500).forEach(x => delete seen[x]); localStorage.setItem('rcr-wq-done', JSON.stringify(seen)); } catch { }
     for (const q of added) upsert('quotes', q);
+    wqDedupe();
     WQ.at = Date.now(); localStorage.setItem('rcr-wq-at', WQ.at);
     if (added.length) { render(); toast(`🌐 ${plural(added.length, 'new quote request')} from the website.`, 'ok', [['View', () => { ui.qSt = 'open'; go('quotes'); }]]); }
     else if (!quiet) toast('No new quote requests from the website. (Wix has to send its form notifications to the shop Gmail for them to show up here.)', 'ok');
@@ -3670,7 +3699,7 @@ function impSave() {
    other inboxes — reads each with parsePurchase(), groups them by order #, and lists orders that are new or have news
    (shipped / delivered / tracking). Read-only Gmail access, asked for only after the user turns it on. ---- */
 const GM = { list: null, at: 0, busy: false };
-const GM_Q = '(amazon OR ebay) ("order #" OR "order number" OR "order confirmed" OR "ordered" OR shipped OR delivered OR "out for delivery") -from:business.amazon.com -category:promotions -category:social newer_than:';
+const GM_Q = '(amazon OR ebay) ("order #" OR "order number" OR "order confirmed" OR "ordered" OR shipped OR delivered OR "out for delivery") -from:business.amazon.com -category:promotions -category:social -in:draft -in:chats newer_than:';
 const gmSeen = () => { try { return JSON.parse(localStorage.getItem('rcr-gmail-done') || '{}'); } catch { return {}; } };
 function gmHide(no, sig) { const s = gmSeen(); s[no] = sig || 'hide'; const k = Object.keys(s); if (k.length > 400) delete s[k[0]]; localStorage.setItem('rcr-gmail-done', JSON.stringify(s)); }
 const gmPending = () => (GM.list || []).filter(o => gmSeen()[o.P.orderNo] !== o.P.sig);
