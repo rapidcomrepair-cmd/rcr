@@ -424,7 +424,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261130-080536">
+<meta name="rcr-build" content="20261130-080851">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +432,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796047466982">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796047677213">
 </head>
 <body>
 <div id="app">
@@ -671,6 +671,7 @@ async function pullFromFolder() {           // read the Drive copy and merge it 
     await syncLeads(d, true);
     try { await syncRobot(d); } catch (e) { console.warn('RCR Helper log', e); }
     upgradeMsgs();
+    try { wqDedupe(); } catch (e) { console.warn('quote merge', e); }
     await weeklyBackup(d);
     setSync('saved');
     if (JSON.stringify(DB) !== before) { softRender(); gcalSoon(); }
