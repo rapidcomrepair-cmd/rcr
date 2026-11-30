@@ -424,7 +424,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261130-075025">
+<meta name="rcr-build" content="20261130-075453">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +432,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796046559741">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796046844050">
 </head>
 <body>
 <div id="app">
@@ -548,7 +548,7 @@ const DEF = {
   msgReady: 'Hi {first}, this is Rapid Computer Repair. Your {device} (ticket #{no}) is ready for pickup.{total} Thank you!',
   msgApproval: 'Hi {first}, this is Rapid Computer Repair about your {device} (ticket #{no}). {diag} The estimate is {estimate}. Please reply or call {shopPhone} to approve the repair.',
   msgReminder: 'Hi {first}, a friendly reminder from Rapid Computer Repair: your {device} (ticket #{no}) is still ready for pickup. Call {shopPhone} with any questions.',
-  msgReview: 'Hi {first}, thank you for choosing Rapid Computer Repair! If you have a minute, a Google review would really help our small business: {review}',
+  msgReview: 'Thank you for using Rapid Computer Repair. If you are satisfied with your service, please consider leaving a review on Google, even if it is a rating without comments. Every review helps those in the area find me just like how you found me. {review}',
   msgAppt: 'Hi {first}, this is a reminder from Rapid Computer Repair about your {type} appointment {when}.{addrLine} If you need to change it, call or text {shopPhone}. See you then!',
   robot: { brief: true, appt: true, review: true, reviewDays: 3 },   // 🤖 RCR Helper switches (the Google script reads them)
 };
@@ -628,6 +628,9 @@ function persistLocal() { try { localStorage.setItem(LS, JSON.stringify(DB)); } 
 function commit() { DB.savedAt = nowISO(); persistLocal(); pending = true; setSync('saving'); clearTimeout(wt); wt = setTimeout(flush, 700); gcalSoon(); contSoon(60000); }
 function upsert(coll, rec) { rec.upd = nowISO(); if (coll === 'leads') leadsDirty = true; const a = DB[coll], i = a.findIndex(x => x.id === rec.id); if (i < 0) a.push(rec); else a[i] = rec; commit(); }
 function removeRec(coll, id) { DB[coll] = DB[coll].filter(x => x.id !== id); DB.deleted[id] = nowISO(); commit(); }
+// Old built-in texts that were later reworded: a device still holding the old default (never edited by hand) gets the new one.
+const OLD_MSGS = { msgReview: ['Hi {first}, thank you for choosing Rapid Computer Repair! If you have a minute, a Google review would really help our small business: {review}'] };
+function upgradeMsgs() { const p = {}; for (const [k, olds] of Object.entries(OLD_MSGS)) if (olds.includes(DB.settings[k])) p[k] = DEF[k]; if (Object.keys(p).length) saveSettings(p); }
 function saveSettings(patch) { if (patch.shopPhone) patch.shopPhone = fmtPhone(patch.shopPhone); Object.assign(DB.settings, patch); DB.settingsUpd = nowISO(); commit(); }
 
 async function getDir(root, path, create) { let d = root; for (const part of String(path || '').split(/[\\/]/).filter(Boolean)) d = await d.getDirectoryHandle(part, { create }); return d; }
@@ -667,6 +670,7 @@ async function pullFromFolder() {           // read the Drive copy and merge it 
     if (needWrite) await writeText(d, DATA_FILE, mainJSON(DB));
     await syncLeads(d, true);
     try { await syncRobot(d); } catch (e) { console.warn('RCR Helper log', e); }
+    upgradeMsgs();
     await weeklyBackup(d);
     setSync('saved');
     if (JSON.stringify(DB) !== before) { softRender(); gcalSoon(); }
