@@ -306,6 +306,9 @@
   .overlay.sheet { align-items:flex-end; padding:0; }
   .overlay.sheet .ob { border-radius:16px 16px 0 0; max-width:520px; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); }
   .sheet .sb { display:block; width:100%; text-align:left; padding:13px 14px; margin:4px 0; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-size:15px; cursor:pointer; }
+  .overlay.sheet .ob.pick { display:flex; flex-direction:column; max-height:88vh; max-height:88dvh; }
+  .ob.pick .pkl { overflow-y:auto; flex:1; min-height:80px; margin:0 -4px; padding:0 4px; }
+  .ob.pick .pkq { width:100%; margin:0 0 6px; font-size:16px; }
   .sheet .sb.cur { border-color:var(--accent); background:var(--accent2); font-weight:600; }
   #sigcanvas { width:100%; height:220px; background:#fff; border:1px solid #c9d1df; border-radius:10px; touch-action:none; display:block; }
   .viewer img { max-width:100%; max-height:72vh; display:block; margin:0 auto 10px; border-radius:8px; }
@@ -424,7 +427,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-183023">
+<meta name="rcr-build" content="20261201-183424">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +435,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796171342398">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796171582157">
 </head>
 <body>
 <div id="app">
@@ -1373,6 +1376,33 @@ function sheet(title, items) {       // bottom action sheet: items = [[label, fn
   const ov = overlay(`<div class="ob"><div style="font-weight:700;margin:2px 4px 8px">${title}</div>${items.map(([l, , cur], i) => `<button class="sb ${cur ? 'cur' : ''}" data-i="${i}">${l}</button>`).join('')}<button class="sb" data-i="x" style="text-align:center">Cancel</button></div>`, 'sheet');
   ov.onclick = e => { const b = e.target.closest('[data-i]'); if (e.target === ov || b) ov.remove(); if (b && b.dataset.i !== 'x') items[+b.dataset.i][1](); };
 }
+// Searchable ticket picker (a sheet): with no search it shows `base`; typing searches every ticket by #, name, phone, device,
+// problem, serial or part. `label(t)` draws a row; `extra` = [[label, fn, current?]] rows kept under the list (Stock, Nothing…).
+function pickTicket(title, base, label, onPick, extra = []) {
+  const ov = overlay(`<div class="ob pick"><div style="font-weight:700;margin:2px 4px 8px">${title}</div>
+    <input class="inp pkq" type="search" placeholder="Search ticket #, customer, phone, device, problem…" autocomplete="off" enterkeyhint="search">
+    <div class="pkl"></div>${extra.map(([l, , cur], i) => `<button class="sb ${cur ? 'cur' : ''}" data-x="${i}">${l}</button>`).join('')}
+    <button class="sb" data-i="x" style="text-align:center">Cancel</button></div>`, 'sheet');
+  const hay = t => [t.no, '#' + t.no, t.name, t.phone, digits(t.phone), devName(t), t.make, t.model, t.issue, t.serial, (t.parts || []).map(x => x.desc).join(' ')].join(' ').toLowerCase();
+  const inp = ov.querySelector('.pkq'), box = ov.querySelector('.pkl');
+  const draw = () => {
+    const words = inp.value.trim().toLowerCase().replace(/^#/, '').split(/\s+/).filter(Boolean);
+    const src = words.length ? [...base, ...DB.tickets.filter(t => !base.includes(t)).sort((a, b) => b.no - a.no)] : base;
+    const list = src.filter(t => words.every(w => hay(t).includes(w) || (/^\d+$/.test(w) && digits(t.phone).includes(w)))).slice(0, 40);
+    box.innerHTML = list.length ? list.map(t => `<button class="sb" data-t="${t.id}">${label(t)}</button>`).join('') : `<div class="muted small" style="padding:10px 6px">No ticket matches “${esc(inp.value)}”.</div>`;
+  };
+  inp.oninput = draw; draw();
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const b = box.querySelector('[data-t]'); if (b) b.click(); } if (e.key === 'Escape') ov.remove(); };
+  if (!TOUCH()) setTimeout(() => inp.focus(), 30);
+  ov.onclick = e => {
+    const b = e.target.closest('[data-t],[data-x],[data-i]');
+    if (e.target === ov || (b && b.dataset.i === 'x')) return ov.remove();
+    if (!b) return;
+    ov.remove();
+    if (b.dataset.t) onPick(DB.tickets.find(t => t.id === b.dataset.t)); else extra[+b.dataset.x][1]();
+  };
+}
+const tLabel = (t, tags = '') => `#${t.no} ${esc(t.name || fmtPhone(t.phone) || '—')} — ${esc(devName(t))}${tags}${t.status === 'done' ? ' <span class="muted small">picked up</span>' : ` <span class="muted small">${esc((STATUSES.find(s => s.k === t.status) || {}).l || '')}</span>`}`;
 function statusSheet(id) {
   const t = DB.tickets.find(x => x.id === id); if (!t) return;
   sheet(`Move #${t.no} ${esc(t.name)} to…`, STATUSES.map(s => [`<span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${s.c};margin-right:8px"></span>${s.l}${s.k === 'done' && t.status !== 'done' ? ' <span class="muted small">— pickup checklist</span>' : ''}`,
@@ -3517,8 +3547,8 @@ function useOnTicket(pid) {
   const recent = t => OPEN.includes(t.status) || (t.status === 'done' && daysSince(t.pickedUp || t.upd || t.created) <= 30);
   const fit = t => partFitsDev(p, devName(t)) ? 1 : 0;
   const list = DB.tickets.filter(recent).sort((a, b) => fit(b) - fit(a) || (a.status === 'done') - (b.status === 'done') || b.no - a.no).slice(0, 30);
-  if (!list.length) return toast('No open tickets. Check the device in first, then add the part.', 'err');
-  sheet(`Put "${esc(partWords(p.name).slice(0, 50))}" on which ticket?`, list.map(t => [`#${t.no} ${esc(t.name || fmtPhone(t.phone))} — ${esc(devName(t))}${fit(t) ? ' <span class="tag green">fits</span>' : ''}${t.status === 'done' ? ' <span class="muted small">picked up</span>' : ''}`, () => partToTicket(pid, t.id)]));
+  if (!DB.tickets.length) return toast('No tickets yet. Check the device in first, then add the part.', 'err');
+  pickTicket(`Put "${esc(partWords(p.name).slice(0, 50))}" on which ticket?`, list, t => tLabel(t, fit(t) ? ' <span class="tag green">fits</span>' : ''), t => partToTicket(pid, t.id));
 }
 function partToTicket(pid, tid) {
   const p = DB.parts.find(x => x.id === pid), t = DB.tickets.find(x => x.id === tid); if (!p || !t) return;
@@ -3629,8 +3659,7 @@ function assignOrder(oid) {
   const g = guessTicket(o.part), recv = o.status === 'received';
   const list = DB.tickets.filter(t => OPEN.includes(t.status) || t.id === o.ticketId || (recv && t.status === 'done' && daysSince(t.pickedUp || t.upd || t.created) <= 30))
     .sort((a, b) => (b === g) - (a === g) || b.no - a.no).slice(0, 30);
-  sheet(`What is "${esc(String(o.part).slice(0, 50))}" for?`, [
-    ...list.map(t => [`#${t.no} ${esc(t.name || fmtPhone(t.phone))} — ${esc(devName(t))}${t === g ? ' <span class="tag green">best match</span>' : ''}${t.status === 'done' ? ' <span class="muted small">picked up</span>' : ''}`, () => orderFor(oid, t.id), t.id === o.ticketId]),
+  pickTicket(`What is "${esc(String(o.part).slice(0, 50))}" for?`, list, t => tLabel(t, (t === g ? ' <span class="tag green">best match</span>' : '') + (t.id === o.ticketId ? ' <span class="tag blue">current</span>' : '')), t => orderFor(oid, t.id), [
     [`📦 Stock <span class="muted small">${recv ? '(adds it to Inventory now)' : '(goes into Inventory when received)'}</span>`, () => orderFor(oid, 'stock'), !o.ticketId && o.addToStock],
     ['— Nothing (just track it)', () => orderFor(oid, ''), !o.ticketId && !o.addToStock]]);
 }
