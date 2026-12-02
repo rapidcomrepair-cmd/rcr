@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-213159">
+<meta name="rcr-build" content="20261201-214024">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796182276637">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796182793202">
 </head>
 <body>
 <div id="app">
@@ -3725,7 +3725,7 @@ function custPartJob(key, pid) {
   if (!tix.length && !invs.length) return toast('This customer has no ticket or invoice to link it to yet.', 'err');
   const fitT = t => partFitsDev(p, devName(t)), fitE = e => partFitsDev(p, devOfInv(e));
   sheet(`"${esc(partWords(p.name).slice(0, 50))}" went to which job?`, [
-    ...tix.map(t => [`🛠️ Ticket #${t.no} · ${esc(new Date(t.created).toLocaleDateString())} · ${esc(devName(t))}${fitT(t) ? ' <span class="tag green">fits</span>' : ''}`, () => { partToTicket(pid, t.id); setTimeout(() => custModal(key), 350); }]),
+    ...tix.map(t => [`🛠️ Ticket #${t.no}${t.invno ? ` + invoice ${esc(t.invno)}` : ''} · ${esc(new Date(t.created).toLocaleDateString())} · ${esc(devName(t))}${fitT(t) ? ' <span class="tag green">fits</span>' : ''}`, () => { partToTicket(pid, t.id); setTimeout(() => custModal(key), 350); }]),
     ...invs.map(e => [`🧾 Invoice ${esc(e.invno || '—')} · ${esc(e.date)} · ${esc(String(e.job || '').slice(0, 40))}${fitE(e) ? ' <span class="tag green">fits</span>' : ''}`, () => partToInvoice(pid, e.id, key)])]);
 }
 function partToInvoice(pid, eid, key) {
@@ -3746,9 +3746,9 @@ function partDeal(p, u) {
   const fromInv = e => { lines = invPartLines(e); const g = (p.given || {})[e.id], kind = partKind(p.name);
     const hit = g && g.line != null ? lines.find(x => x.i === +g.line) : lines.find(x => kind && partKind(x.l.d) === kind) || (lines.length === 1 && (!kind || !partKind(lines[0].l.d)) ? lines[0] : null);   // a line for another kind of part isn't this one
     if (hit) { charged = hit.l.p * hit.l.q; pick = hit.i; } };
-  if (u.tid) { const t = DB.tickets.find(x => x.id === u.tid); const x = t && (t.parts || []).find(y => y.invId === p.id || (y.order && DB.orders.some(o => o.id === y.order && o.invId === p.id))); charged = x ? num(x.price) : num(u.price);
-    // bought for the ticket but priced only on its invoice (e.g. Dell Pro QCS1250 → #1018 → invoice 2132)
-    if (!charged && t) { const e = t.invId ? INV.find(y => y.id === t.invId) : t.invno ? INV.find(y => String(y.invno) === String(t.invno)) : null; if (e) fromInv(e); } }
+  if (u.tid) { const t = DB.tickets.find(x => x.id === u.tid); const x = t && (t.parts || []).find(y => y.invId === p.id || (y.order && DB.orders.some(o => o.id === y.order && o.invId === p.id))); // the ticket's invoice is what the customer actually paid: its part line wins; else the ticket's own line (e.g. no invoice yet)
+    const e = t && (t.invId ? INV.find(y => y.id === t.invId) : t.invno ? INV.find(y => String(y.invno) === String(t.invno)) : null);
+    if (e) fromInv(e); if (!charged) charged = x ? num(x.price) : num(u.price); }
   else if (u.eid) { const e = INV.find(x => x.id === u.eid); if (e) fromInv(e); }
   return { cost, charged, profit: charged ? charged - cost : null, bundled: !charged, lines, pick };
 }
@@ -3759,7 +3759,7 @@ function partLine(pid, eid, i) {        // pick which invoice line was this part
 }
 function custParts(c) {         // the parts this customer got (tickets + invoice part lines) and parts in stock that fit their devices
   const rows = [];
-  for (const t of c.tix) for (const x of t.parts || []) if (x.desc && isPartLine(x.desc)) rows.push({ t: Date.parse(t.pickedUp || t.created) || 0, d: x.desc, p: num(x.price), cost: num(x.cost) || num((DB.parts.find(y => y.id === x.invId) || {}).cost), pid: x.invId || '', dev: devName(t), ref: `<a href="#" onclick="closeModal();editTicket('${t.id}');return false">#${t.no}</a>` });
+  for (const t of c.tix) for (const x of t.parts || []) if (x.desc && isPartLine(x.desc)) rows.push({ t: Date.parse(t.pickedUp || t.created) || 0, d: x.desc, p: (pt => pt && t.invno ? partDeal(pt, { tid: t.id }).charged || num(x.price) : num(x.price))(x.invId && DB.parts.find(y => y.id === x.invId)), cost: num(x.cost) || num((DB.parts.find(y => y.id === x.invId) || {}).cost), pid: x.invId || '', dev: devName(t), ref: `<a href="#" onclick="closeModal();editTicket('${t.id}');return false">#${t.no}</a>` });
   // an invoice made from a ticket is skipped only when that ticket already listed its parts (else the invoice's part lines are the record)
   const tixInv = new Set(c.tix.filter(t => (t.parts || []).some(x => x.desc && isPartLine(x.desc))).map(t => String(t.invno || '')).filter(Boolean));
   // inventory parts linked to one of their invoices: their cost goes on the invoice line they were (partDeal), else a row of their own
