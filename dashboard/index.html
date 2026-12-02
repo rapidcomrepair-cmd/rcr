@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-211459">
+<meta name="rcr-build" content="20261201-211812">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796180043959">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796181451117">
 </head>
 <body>
 <div id="app">
@@ -987,10 +987,23 @@ function customers() {
     const o = DB.custNotes[c.key]; c.origName = c.name; if (o && o.name) c.name = o.name;   // name added in the dashboard wins
     if (o && o.email && !c.email) c.email = o.email;                    // email / phone saved with the customer (e.g. from Wix contacts)
     if (o && o.phone && !c.phone) c.phone = fmtPhone(o.phone);
+    c.origPhone = c.phone; c.origEmail = c.email;                       // phone / email typed in the customer window win (key stays the same)
+    if (o && o.phoneEdit) c.phone = fmtPhone(o.phoneEdit);
+    if (o && o.emailEdit !== undefined && o.emailEdit !== null && (o.emailEdit || c.email)) c.email = o.emailEdit;
   }
   custCache = [...map.values()]; custCacheKey = key; return custCache;
 }
 // Names added in the Customers list (stored with the customer notes in the dashboard data; invoices aren't changed)
+// Phone / email typed in the customer window (stored with the customer notes; invoices and tickets aren't changed)
+function setCustContact(key, field, v) {
+  const cur = DB.custNotes[key] || {}, k = field === 'phone' ? 'phoneEdit' : 'emailEdit';
+  v = String(v || '').trim(); if (field === 'phone') { v = digits(v).replace(/^1(?=\d{10}$)/, ''); if (v && v.length < 7) return toast('That phone number looks too short.', 'err'); }
+  else { v = v.toLowerCase(); if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast("That doesn't look like an email address.", 'err'); }
+  if ((cur[k] || '') === v) return;
+  DB.custNotes[key] = { ...cur, [k]: v, upd: nowISO() }; custCache = null; commit(); if (typeof contSoon === 'function') contSoon(60000);
+  toast(field === 'phone' ? (v ? `Saved phone: ${fmtPhone(v)}` : 'Phone back to the one on the invoices') : (v ? `Saved email: ${v}` : 'Email cleared'));
+  if ($('#clist')) $('#clist').innerHTML = custBody();
+}
 function setCustName(key, name) {
   name = String(name || '').trim(); const cur = DB.custNotes[key] || {};
   if ((cur.name || '') === name) return;
@@ -1011,7 +1024,7 @@ function editName(td, key) {
   i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
   i.onblur = () => finish(true);
 }
-const findCust = (name, phone) => { const k = ckey(name, phone); return customers().find(c => c.key === k) || (k[0] === 'p' ? null : customers().find(c => c.name.toLowerCase() === String(name).trim().toLowerCase())); };
+const findCust = (name, phone) => { const k = ckey(name, phone), d = digits(phone).slice(-10); return customers().find(c => c.key === k) || (d.length >= 7 ? customers().find(c => digits(c.phone).slice(-10) === d) : null) || (k[0] === 'p' ? null : customers().find(c => c.name.toLowerCase() === String(name).trim().toLowerCase())); };
 function warranty(c) {
   const last = c.inv.find(e => isRev(e)); if (!last) return '';
   const d = Math.floor((Date.now() - last.t) / 864e5);
@@ -2020,6 +2033,9 @@ function custModal(key) {
    <div class="row" style="margin-bottom:10px">${c.phone ? `<a class="btn" href="tel:${digits(c.phone)}">📞 ${esc(c.phone)}</a><a class="btn" href="sms:${digits(c.phone)}">💬 Text</a>` : ''}${c.email ? `<a class="btn" href="mailto:${esc(c.email)}">✉ ${esc(c.email)}</a>` : ''}${c.addr ? `<a class="btn" target="_blank" href="https://maps.google.com/?q=${encodeURIComponent(c.addr)}">📍 ${esc(c.addr)}</a>` : ''}</div>
    <label class="fl" style="margin-bottom:10px">Name${c.origName && c.origName !== c.name ? ` <span class="muted" style="font-weight:400">(on invoices as "${esc(c.origName)}")</span>` : !c.origName ? ` <span class="muted" style="font-weight:400">(${c.name ? 'added here — the invoices only have the phone number' : 'not on the invoices — add it here'})</span>` : ''}
      <input class="inp" style="max-width:340px" value="${esc(c.name)}" placeholder="Customer name" onchange="setCustName(${js(key)},this.value);$('.mbox > header h3').textContent=this.value.trim()||${js(c.phone)};if($('#clist'))$('#clist').innerHTML=custBody()"></label>
+   <div class="row2" style="max-width:700px;margin-bottom:10px">
+     <label class="fl">Phone${c.origPhone && c.origPhone !== c.phone ? ` <span class="muted" style="font-weight:400">(on invoices as ${esc(c.origPhone)})</span>` : ''}<input class="inp" type="tel" inputmode="tel" value="${esc(c.phone || '')}" placeholder="(817) 555-1234" onchange="setCustContact(${js(key)},'phone',this.value)"></label>
+     <label class="fl">Email${c.origEmail && c.origEmail !== c.email ? ` <span class="muted" style="font-weight:400">(was ${esc(c.origEmail)})</span>` : ''}<input class="inp" type="email" value="${esc(c.email || '')}" placeholder="name@example.com" onchange="setCustContact(${js(key)},'email',this.value)"></label></div>
    <label class="fl">Customer notes (preferences, gate code, how they like to be contacted…)<textarea class="inp" rows="2" onchange="saveCustNote(${js(key)},this.value)">${esc(note)}</textarea></label>
    ${c.tix.length ? `<div class="sec-h">Repair tickets</div><div class="tablewrap"><table class="t">${c.tix.sort((a, b) => b.no - a.no).map(t => `<tr class="click" onclick="closeModal();editTicket('${t.id}')"><td>#${t.no}</td><td>${new Date(t.created).toLocaleDateString()}</td><td>${esc(devName(t))}</td><td class="small">${esc((t.issue || '').slice(0, 90))}</td><td>${badge(t.status)}</td></tr>`).join('')}</table></div>` : ''}
    ${custParts(c)}
