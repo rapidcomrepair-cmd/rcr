@@ -309,6 +309,8 @@
   .overlay.sheet .ob.pick { display:flex; flex-direction:column; max-height:88vh; max-height:88dvh; }
   .ob.pick .pkl { overflow-y:auto; flex:1; min-height:80px; margin:0 -4px; padding:0 4px; }
   .ob.pick .pkq { width:100%; margin:0 0 6px; font-size:16px; }
+  .ptab .pname { font-weight:700; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3; }
+  .ptab .pmeta { margin-top:3px; line-height:1.6; } .ptab .pmeta .btn.sm { padding:1px 8px; min-height:0; }
   .afg { margin-top:10px; } .afgh { display:flex; gap:8px; align-items:center; position:sticky; top:-1px; background:var(--card); padding:6px 0; z-index:1; border-bottom:2px solid var(--line); }
   .afgh .afnote { margin-left:4px; } .afmon { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mut); margin:10px 0 2px 30px; }
   .afrow { display:grid; grid-template-columns:20px 52px minmax(0,1fr) auto; gap:8px; align-items:start; padding:6px 4px; border-bottom:1px solid var(--line); cursor:pointer; font-size:13.5px; }
@@ -432,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-204825">
+<meta name="rcr-build" content="20261201-211459">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -440,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796179624749">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796180043959">
 </head>
 <body>
 <div id="app">
@@ -681,6 +683,7 @@ async function pullFromFolder() {           // read the Drive copy and merge it 
     await syncLeads(d, true);
     try { await syncRobot(d); } catch (e) { console.warn('RCR Helper log', e); }
     upgradeMsgs();
+    try { fixAmzTails(); } catch (e) { console.warn('amazon tails', e); }
     try { wqDedupe(); } catch (e) { console.warn('quote merge', e); }
     await weeklyBackup(d);
     setSync('saved');
@@ -3447,7 +3450,7 @@ function vInventory() {
   return `<div class="grid kpis">${kpi('Items in stock', ps.length, (DB.parts.length - ps.length) + ' more used up or out', '')}${kpi('Units in stock', sum(ps, p => Math.max(0, num(p.qty))), '', '')}
     ${kpi('Stock value (cost)', money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.cost))), 'retail ' + money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.price))), '')}${kpi('Low / out of stock', low.length, low.length ? 'click to show' : 'all stocked', "ui.pLow=!ui.pLow;ui.pTab='all';render()", low.length ? 'alert' : 'good')}</div>
    <div class="dstrip chips-row">${PTABS.map(([k, l, f]) => `<button class="chipbtn ${tab === k ? 'on' : ''}" onclick="ui.pTab='${k}';ui.pLim=0;render()">${l} <b>${DB.parts.filter(f).length}</b></button>`).join('')}</div>
-   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${DB.parts.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(DB.parts.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;ui.pLim=0;$('#plist').innerHTML=partsBody()">
+   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${(ui.pTab || 'stock') === 'stock' && DB.parts.some(p => num(p.qty) > 0) ? `<button class="btn" onclick="stockAllUsed()" title="Nothing is really on the shelf: set every part in stock to 0 as used">✅ Mark all ${DB.parts.filter(p => num(p.qty) > 0).length} as used</button>` : ''}${DB.parts.some(p => num(p.qty) > 0 && !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost (parts in stock only)">💲 Fill ${plural(DB.parts.filter(p => num(p.qty) > 0 && !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;ui.pLim=0;$('#plist').innerHTML=partsBody()">
     <select class="inp" style="width:auto" title="Sort the parts" onchange="setPSort(this.value)">${Object.entries(PSORT).map(([k, [l]]) => `<option value="${k}" ${pSort() === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label class="row small"><input type="checkbox" ${ui.pLow ? 'checked' : ''} onchange="ui.pLow=this.checked;$('#plist').innerHTML=partsBody()"> Low stock only</label></div><div id="plist">${partsBody()}</div>`;
 }
@@ -3457,15 +3460,43 @@ function partsBody() {
   const list = DB.parts.filter(p => (q || inTab(p)) && (!ui.pLow || isLow(p)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort(PSORT[pSort()][1]);
   const total = list.length, lim = ui.pLim || 60; list.splice(lim);
   if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'used' ? 'No used parts waiting for a customer. Past purchases you import as "Used already" land here until you say who got them.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
-  return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
-   ${list.map(p => { const lowp = isLow(p), gv = usedUp(p) && partGiven(p)[0]; const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}${usedUnknown(p) ? (lk => lk ? `<div class="small">🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} · ${esc(lk.dev)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it this one?</button></div>` : `<div class="small muted">Used — customer not known. <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a></div>`)(partUses(p).find(u => !u.sure)) : ''}${gv ? `<div class="small">✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${gv.tid ? `<a href="#" onclick="editTicket('${gv.tid}');return false">${esc(gv.ref)}</a>` : `<a href="#" onclick="invModal(${js(gv.eid)});return false">${esc(gv.ref)}</a>`} · ${new Date(gv.t).toLocaleDateString()}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
-   <td class="small" style="white-space:nowrap">${(b => b ? `${fmtDs(b)}<div class="muted">${ago(Date.parse(b + 'T12:00'))}</div>` : '')(partBought(p))}</td>
-   <td class="num">${p.costEst ? '<span title="Estimated: an Amazon order total split evenly over its items">≈ </span>' : ''}${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
-   <td style="text-align:center;white-space:nowrap"><button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}</td>
-   <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒 eBay</button></td></tr>`; }).join('')}</table></div>${total > lim ? `<div class="row" style="justify-content:center;margin:10px"><button class="btn" onclick="ui.pLim=${lim + 60};$('#plist').innerHTML=partsBody()">Show ${Math.min(60, total - lim)} more (${total - lim} not shown)</button></div>` : ''}`;
+  const gone = p => num(p.qty) <= 0 && (p.used || usedUp(p));          // used up on a job: no stock buttons or sale price
+  const has = f => list.some(f), cCat = has(p => p.cat), cSku = has(p => p.sku), cLoc = has(p => p.loc), cMg = has(p => num(p.price) && !gone(p)), cPr = has(p => !gone(p));
+  const ref = u => u.tid ? `<a href="#" onclick="editTicket('${u.tid}');return false">${esc(u.ref)}</a>` : `<a href="#" onclick="invModal(${js(u.eid)});return false">${esc(u.ref)}</a>`;
+  const status = p => {
+    const gv = usedUp(p) && partGiven(p)[0];
+    if (gv) return `✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${ref(gv)} · ${new Date(gv.t).toLocaleDateString()}`;
+    if (usedUnknown(p)) { const lk = partUses(p).find(u => !u.sure);
+      return lk ? `🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it?</button>` : `Used · <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a>`; }
+    return '';
+  };
+  return `<div class="tablewrap"><table class="t ptab"><tr><th>Part</th>${cCat ? '<th>Category</th>' : ''}${cSku ? '<th>SKU</th>' : ''}${cLoc ? '<th>Location</th>' : ''}<th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th>${cPr ? '<th class="num">Price</th>' : ''}${cMg ? '<th class="num">Margin</th>' : ''}<th style="text-align:center">In stock</th><th></th></tr>
+   ${list.map(p => { const lowp = isLow(p), g = gone(p), b = partBought(p), st = status(p), mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0;
+     const note = p.notes && !/^Cost ≈/.test(p.notes) ? p.notes : '';
+     return `<tr><td data-l="Part"><div class="pname" title="${esc(p.name)}">${esc(p.name)}</div>
+       <div class="small pmeta">${[st, note ? `<span class="muted">${esc(note)}</span>` : '', partStats(p)].filter(Boolean).join(' <span class="muted">·</span> ')}</div></td>
+     ${cCat ? `<td>${esc(p.cat || '')}</td>` : ''}${cSku ? `<td class="small">${esc(p.sku || '')}</td>` : ''}${cLoc ? `<td class="small">${esc(p.loc || '')}</td>` : ''}
+     <td class="small" data-l="Supplier">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
+     <td class="small" style="white-space:nowrap" data-l="Purchased">${b ? `${fmtDs(b)}<div class="muted">${ago(Date.parse(b + 'T12:00'))}</div>` : ''}</td>
+     <td class="num" data-l="Cost">${p.costEst ? `<span title="${esc(p.notes || 'Estimated: an Amazon order total split evenly over its items')}">≈ </span>` : ''}${money(num(p.cost))}</td>
+     ${cPr ? `<td class="num" data-l="Price">${g ? '<span class="muted">—</span>' : num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td>` : ''}
+     ${cMg ? `<td class="num" data-l="Margin">${num(p.price) && !g ? mg + '%' : ''}</td>` : ''}
+     <td style="text-align:center;white-space:nowrap" data-l="In stock">${g ? `<span class="tag ${usedUp(p) ? 'green' : ''}">${usedUp(p) ? 'Given' : 'Used'}</span>` : `<button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}`}</td>
+     <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" title="Order another" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒</button></td></tr>`; }).join('')}</table></div>${total > lim ? `<div class="row" style="justify-content:center;margin:10px"><button class="btn" onclick="ui.pLim=${lim + 60};$('#plist').innerHTML=partsBody()">Show ${Math.min(60, total - lim)} more (${total - lim} not shown)</button></div>` : ''}`;
+}
+// "Nothing is really on the shelf": every part with stock goes to 0 as used (customer not known yet), low-stock alerts off. Undo.
+function stockAllUsed() {
+  const list = DB.parts.filter(p => num(p.qty) > 0); if (!list.length) return;
+  if (!confirm(`Mark all ${plural(list.length, 'part')} in stock as used?
+
+Each goes to 0 in stock and moves to "Used — who got it?", and its low-stock alert is turned off. You can still say which customer got each one.`)) return;
+  const old = list.map(p => ({ p, qty: p.qty, min: p.min, used: p.used }));
+  list.forEach(p => { p.qty = 0; p.min = 0; p.used = true; upsert('parts', p); });
+  PS = { key: '' }; render();
+  toast(`${plural(list.length, 'part')} marked as used — nothing in stock now.`, 'ok', [['Undo', () => { old.forEach(o => { o.p.qty = o.qty; o.p.min = o.min; if (o.used) o.p.used = o.used; else delete o.p.used; upsert('parts', o.p); }); PS = { key: '' }; render(); toast('Undone.'); }]]);
 }
 function fillPrices() {
-  const list = DB.parts.filter(p => !num(p.price) && partCharge(p.cost)); if (!list.length) return;
+  const list = DB.parts.filter(p => num(p.qty) > 0 && !num(p.price) && partCharge(p.cost)); if (!list.length) return;
   list.forEach(p => { p.price = partCharge(p.cost).toFixed(2); upsert('parts', p); });
   render(); toast(`Set ${plural(list.length, 'price')} from your price sheet.`, 'ok', [['Undo', () => { list.forEach(p => { p.price = ''; upsert('parts', p); }); render(); }]]);
 }
@@ -4249,7 +4280,7 @@ function amzFileParse(text, file) {
   const orders = rows.slice(1).filter(r => r.length > 3 && r[c.no]).map(r => {
     const g = k => c[k] >= 0 ? String(r[c[k]] || '').trim() : '';
     // items are joined with "; " but a title can hold "; " too ("…SSD; Interface: SATA 3."): a short piece belongs to the item before it
-    const items = g('items').split(/;\s*/).map(x => x.trim()).filter(Boolean).reduce((a, x) => (a.length && x.length <= 30 ? a[a.length - 1] += '; ' + x : a.push(x), a), []);
+    const items = g('items').split(/;\s*/).map(x => x.trim()).filter(Boolean).reduce((a, x) => (a.length && (x.length <= 30 || (x.length < 80 && !/[A-Z]/.test(x))) ? a[a.length - 1] += '; ' + x : a.push(x), a), []);
     const total = num(g('total')), refund = num(g('refund')), to = g('to');
     const o = { no: g('no'), url: g('url'), date: g('date').slice(0, 10), to, total, ship: num(g('ship')), tax: num(g('tax')), refund, card: g('pay').replace(/:.*$/s, '').trim(), items };
     o.part = items.some(t => AMZ_PART.test(t));
@@ -4264,6 +4295,30 @@ function amzMe(names) { const m = {}; names.filter(Boolean).forEach(n => m[n] = 
 const AF_GROUPS = [['shop', '🧩 Computer parts', 'pre-ticked'], ['recent', '🕒 Last 2 weeks', 'probably still coming in through Gmail or the add-on — tick if you want them now'], ['notpart', '🏠 Doesn\'t look like a part', 'unticked'],
   ['returned', '↩ Returned / refunded', 'unticked'], ['nocharge', '∅ No charge (cancelled, refunded or a replacement)', 'unticked'], ['other', '👪 Shipped to someone else', 'hidden — family orders'], ['have', '✓ Already in Parts Orders', 'skipped']];
 const afTitle = t => { const a = String(t).split(' | ')[0].trim(); return (a.length >= 20 ? a : String(t)).slice(0, 160); };
+// Repair (runs on each pull, does nothing once fixed): an Amazon-file item whose name has no capital letter at all ("hold power for up
+// to 10 years in storage") was the tail of the item before it. Remove it (only if nobody got it) and re-split that order's cost.
+function fixAmzTails() {
+  const imp = DB.orders.filter(o => o.supplier === 'Amazon' && /Amazon order file/.test(o.notes || '')); let n = 0;
+  const byNo = {}; imp.forEach(o => (byNo[o.orderNo] = byNo[o.orderNo] || []).push(o));
+  for (const L of Object.values(byNo)) {
+    const bad = L.filter(o => { const t = String(o.part || ''); return L.length > 1 && t.length < 80 && !/[A-Z]/.test(t); });   // no capital letter at all = a tail, not a product name if (!bad.length) continue;
+    const keep = L.filter(o => !bad.includes(o)); if (!keep.length) continue;
+    for (const o of bad) {
+      const pt = DB.parts.find(x => x.id === o.invId);
+      if (pt && (Object.keys(pt.given || {}).length || num(pt.qty) > 0 || DB.tickets.some(t => (t.parts || []).some(x => x.invId === pt.id)))) continue;
+      if (pt && !DB.orders.some(x => x !== o && x.invId === pt.id)) removeRec('parts', pt.id);
+      removeRec('orders', o.id); n++;
+    }
+    const left = keep.length, was = L.length, each = sum(L, o => num(o.cost)) / left;
+    for (const o of keep) {
+      o.cost = each.toFixed(2); o.notes = String(o.notes || '').replace(/split over \d+ items/, `split over ${left} items`); upsert('orders', o);
+      const pt = DB.parts.find(x => x.id === o.invId);
+      if (pt) { pt.cost = each.toFixed(2); if (left === 1) { delete pt.costEst; pt.notes = String(pt.notes || '').replace(/^Cost ≈ \(Amazon order of \d+ items[^)]*\)$/, ''); } else pt.notes = String(pt.notes || '').replace(/order of \d+ items/, `order of ${left} items`); upsert('parts', pt); }
+    }
+  }
+  if (n) console.info('Merged', n, 'Amazon name tail(s) back into their items');
+  return n;
+}
 // short display name for an Amazon title ("Patriot P210 256GB SATA 3 2.5 Inch SSD - …, …" → up to the first separator)
 const afShort = t => { const f = afTitle(t), cut = f.split(/\s[|–—-]\s|,\s|\s\(/)[0].trim(); const x = cut.length >= 18 ? cut : f; return x.length > 70 ? x.slice(0, 68).trim() + '…' : x; };
 function amzFileReview() {
