@@ -309,6 +309,11 @@
   .overlay.sheet .ob.pick { display:flex; flex-direction:column; max-height:88vh; max-height:88dvh; }
   .ob.pick .pkl { overflow-y:auto; flex:1; min-height:80px; margin:0 -4px; padding:0 4px; }
   .ob.pick .pkq { width:100%; margin:0 0 6px; font-size:16px; }
+  .afg { margin-top:10px; } .afgh { display:flex; gap:8px; align-items:center; position:sticky; top:-1px; background:var(--card); padding:6px 0; z-index:1; border-bottom:2px solid var(--line); }
+  .afgh .afnote { margin-left:4px; } .afmon { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mut); margin:10px 0 2px 30px; }
+  .afrow { display:grid; grid-template-columns:20px 52px minmax(0,1fr) auto; gap:8px; align-items:start; padding:6px 4px; border-bottom:1px solid var(--line); cursor:pointer; font-size:13.5px; }
+  .afrow:hover { background:rgba(127,127,127,.07); } .afrow input { margin-top:2px; } .afd { color:var(--mut); white-space:nowrap; }
+  .afi { display:flex; flex-direction:column; min-width:0; } .afi .it { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .aft { font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
   .sheet .sb.cur { border-color:var(--accent); background:var(--accent2); font-weight:600; }
   #sigcanvas { width:100%; height:220px; background:#fff; border:1px solid #c9d1df; border-radius:10px; touch-action:none; display:block; }
   .viewer img { max-width:100%; max-height:72vh; display:block; margin:0 auto 10px; border-radius:8px; }
@@ -427,7 +432,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-202227">
+<meta name="rcr-build" content="20261201-202610">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -435,7 +440,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796178061017">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796178337176">
 </head>
 <body>
 <div id="app">
@@ -4167,21 +4172,35 @@ function amzMe(names) { const m = {}; names.filter(Boolean).forEach(n => m[n] = 
 const AF_GROUPS = [['shop', '🧩 Computer parts', 'pre-ticked'], ['recent', '🕒 Last 2 weeks', 'probably still coming in through Gmail or the add-on — tick if you want them now'], ['notpart', '🏠 Doesn\'t look like a part', 'unticked'],
   ['returned', '↩ Returned / refunded', 'unticked'], ['nocharge', '∅ No charge (cancelled or a replacement)', 'unticked'], ['other', '👪 Shipped to someone else', 'hidden — family orders'], ['have', '✓ Already in Parts Orders', 'skipped']];
 const afTitle = t => { const a = String(t).split(' | ')[0].trim(); return (a.length >= 20 ? a : String(t)).slice(0, 160); };
+// short display name for an Amazon title ("Patriot P210 256GB SATA 3 2.5 Inch SSD - …, …" → up to the first separator)
+const afShort = t => { const f = afTitle(t), cut = f.split(/\s[|–—-]\s|,\s|\s\(/)[0].trim(); const x = cut.length >= 18 ? cut : f; return x.length > 70 ? x.slice(0, 68).trim() + '…' : x; };
 function amzFileReview() {
   const A = AF; if (!A) return;
   const cnt = k => A.orders.filter(o => o.why === k).length;
-  const on = A.orders.filter(o => o.on), items = sum(on, o => o.items.length);
-  modal(`📥 Amazon order file — ${plural(A.orders.length, 'order')}`, `<p class="small muted" style="margin-top:0">${esc(A.file)} · ${A.me ? `orders shipped to <b>${esc(A.me)}</b>; ` : ''}tick the shop's orders. Each ticked item goes into <b>Inventory at 0</b> (already used) with its date and cost, and into Parts Orders as received. Nothing is added to stock.</p>
+  const cards = {}; A.orders.filter(o => o.why === 'shop').forEach(o => cards[o.card] = (cards[o.card] || 0) + 1);
+  const usual = (Object.entries(cards).sort((a, b) => b[1] - a[1])[0] || [''])[0];
+  const row = (o, k) => { const i = A.orders.indexOf(o), extra = [];
+    if (o.items.length > 1) extra.push(`${o.items.length} items · cost split evenly ≈`);
+    if (o.refund) extra.push(`<span class="down">refund ${money(o.refund)}</span>`);
+    if (o.to && o.to !== A.me) extra.push('to ' + esc(o.to));
+    if (o.card && o.card !== usual) extra.push(esc(o.card));
+    return `<label class="afrow"><input type="checkbox" data-af="${i}" data-g="${k}" ${o.on ? 'checked' : ''} ${k === 'have' ? 'disabled' : ''} onchange="AF.orders[${i}].on=this.checked;amzFileTot()">
+      <span class="afd">${esc(fmtDs(o.date).replace(/,? \d{4}$/, ''))}</span>
+      <span class="afi">${o.items.map(t => `<span class="it" title="${esc(afTitle(t))}">${esc(afShort(t))}</span>`).join('')}${extra.length ? `<span class="small muted">${extra.join(' · ')}</span>` : ''}</span>
+      <span class="aft">${o.total ? money(o.total) : '—'}</span></label>`; };
+  const group = ([k, l, note]) => { const L = A.orders.filter(o => o.why === k); let mon = '';
+    return `<div class="afg"><div class="afgh"><b>${l}</b> <span class="muted">${L.length}</span><span class="small muted afnote">${esc(note)}</span><span class="grow"></span>${k !== 'have' ? `<button class="btn sm" onclick="amzFileAll('${k}',true)">All</button><button class="btn sm" onclick="amzFileAll('${k}',false)">None</button>` : ''}</div>
+      ${L.map(o => { const m = (o.date || '').slice(0, 7), h = m !== mon ? (mon = m, `<div class="afmon">${m ? new Date(m + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'No date'}</div>`) : ''; return h + row(o, k); }).join('')}</div>`; };
+  modal(`📥 Amazon order file`, `<p class="small muted" style="margin:0 0 8px">${esc(A.file)} · ${plural(A.orders.length, 'order')}${A.me ? ` · shipped to ${esc(A.me)}` : ''}. Tick the shop's orders: each item goes into <b>Inventory at 0</b> (already used) with its date and cost. Nothing is added to stock.</p>
     <div class="dstrip chips-row">${AF_GROUPS.filter(([k]) => cnt(k)).map(([k, l]) => `<button class="chipbtn ${A.show[k] ? 'on' : ''}" onclick="AF.show['${k}']=!AF.show['${k}'];amzFileReview()">${l} <b>${cnt(k)}</b></button>`).join('')}</div>
-    <div id="aflist">${AF_GROUPS.filter(([k]) => A.show[k] && cnt(k)).map(([k, l, note]) => { const L = A.orders.filter(o => o.why === k);
-      return `<div class="sec-h" style="display:flex;gap:8px;align-items:center">${l} (${L.length}) <span class="small muted" style="font-weight:400">${esc(note)}</span>${k !== 'have' ? `<span class="grow"></span><button class="btn sm" onclick="amzFileAll('${k}',true)">All</button><button class="btn sm" onclick="amzFileAll('${k}',false)">None</button>` : ''}</div>
-        ${L.map(o => { const i = A.orders.indexOf(o); return `<label class="impit" style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" ${o.on ? 'checked' : ''} ${k === 'have' ? 'disabled' : ''} onchange="AF.orders[${i}].on=this.checked;amzFileTot()" style="margin-top:3px">
-          <div class="grow"><div class="small"><b>${esc(fmtDs(o.date))}</b> · ${o.total ? money(o.total) : 'no charge'}${o.refund ? ` · <span class="down">refund ${money(o.refund)}</span>` : ''} · ${esc(o.to || '—')}${o.card ? ' · ' + esc(o.card) : ''}</div>
-          ${o.items.map(t => `<div class="small" style="margin-left:8px">• ${esc(afTitle(t))}</div>`).join('')}${o.items.length > 1 ? `<div class="small muted" style="margin-left:8px">${o.items.length} items: the file has no price per item, so the total is split evenly (≈)</div>` : ''}</div></label>`; }).join('')}`; }).join('') || '<div class="muted small">Nothing in the groups shown. Tap a group above to show it.</div>'}</div>`,
+    <div id="aflist">${AF_GROUPS.filter(([k]) => A.show[k] && cnt(k)).map(group).join('') || '<div class="muted small">Nothing in the groups shown. Tap a group above to show it.</div>'}</div>`,
     `<span class="small" id="aftot"></span><span class="grow"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="amzFileSave()">Import</button>`, true);
   amzFileTot();
 }
-function amzFileAll(k, v) { AF.orders.filter(o => o.why === k).forEach(o => o.on = v); amzFileReview(); }
+function amzFileAll(k, v) {        // tick / untick a group in place (no redraw, so the list keeps its scroll position)
+  AF.orders.filter(o => o.why === k).forEach(o => o.on = v);
+  $$(`#aflist input[data-g="${k}"]`).forEach(c => c.checked = v); amzFileTot();
+}
 function amzFileTot() {
   const on = AF.orders.filter(o => o.on), items = sum(on, o => o.items.length);
   const el = $('#aftot'); if (el) el.textContent = `${plural(on.length, 'order')} · ${plural(items, 'item')} · ${money(sum(on, o => o.total - (o.refund || 0)))}`;
