@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261202-074218">
+<meta name="rcr-build" content="20261202-074919">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796218902780">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796219315437">
 </head>
 <body>
 <div id="app">
@@ -3464,23 +3464,29 @@ const partGiven = p => partUses(p).filter(u => u.sure);
 let PS = { key: '' };
 function sureSets() {
   const k = DB.savedAt + '|' + DB.tickets.length + '|' + DB.orders.length;
-  if (PS.key !== k) { const ids = new Set(), names = new Set();
-    DB.tickets.forEach(t => (t.parts || []).forEach(x => x.invId && ids.add(x.invId)));
-    DB.orders.forEach(o => { if (o.ticketId) { if (o.invId) ids.add(o.invId); names.add(String(o.part || '').toLowerCase()); } });
-    PS = { key: k, ids, names }; }
+  if (PS.key !== k) { const ids = new Set(), names = new Set(), tix = new Map(), units = new Map();
+    const addT = (pid, tid) => { if (!tix.has(pid)) tix.set(pid, new Set()); tix.get(pid).add(tid); };
+    DB.tickets.forEach(t => (t.parts || []).forEach(x => { if (x.invId) { ids.add(x.invId); addT(x.invId, t.id); } }));
+    DB.orders.forEach(o => { if (o.ticketId) { if (o.invId) { ids.add(o.invId); addT(o.invId, o.ticketId); } names.add(String(o.part || '').toLowerCase()); }
+      if (o.invId && o.status !== 'cancelled') units.set(o.invId, (units.get(o.invId) || 0) + (num(o.qty) || 1)); });
+    PS = { key: k, ids, names, tix, units }; }
   return PS;
 }
 const partSure = p => (p.given && Object.keys(p.given).length > 0) || sureSets().ids.has(p.id) || sureSets().names.has(String(p.name || '').toLowerCase());
-const usedUp = p => num(p.qty) <= 0 && partSure(p);
-const usedUnknown = p => num(p.qty) <= 0 && p.used && !usedUp(p);          // a past purchase marked used, customer not known yet
-const isLow = p => num(p.qty) <= num(p.min) && !p.used && !usedUp(p);
+// Units: how many you bought (its orders' quantities, + any "I bought another one"); given: tickets it's on + invoices it's linked to.
+// A part bought twice under the same name is one Inventory record with 2 units, so it stays in "Used — who got it?" until both are given.
+const partGivenN = p => Object.keys(p.given || {}).length + ((sureSets().tix.get(p.id) || new Set()).size) || (partSure(p) ? 1 : 0);
+const partUnits = p => Math.max(1, (sureSets().units.get(p.id) || 0) + num(p.extraUnits));
+const usedUp = p => num(p.qty) <= 0 && partSure(p) && partGivenN(p) >= partUnits(p);
+const usedUnknown = p => num(p.qty) <= 0 && (p.used || partSure(p) || sureSets().units.has(p.id)) && !usedUp(p);   // at 0 and bought on an order = used          // a past purchase marked used, customer not known yet
+const isLow = p => num(p.qty) <= num(p.min) && !p.used && !usedUp(p) && !usedUnknown(p);
 // Inventory order (remembered on this device): newest purchase first by default.
 const byBought = (a, b) => (partBought(a) || '').localeCompare(partBought(b) || '');
 const PSORT = { newest: ['Newest purchase first', (a, b) => byBought(b, a) || a.name.localeCompare(b.name)], oldest: ['Oldest purchase first', (a, b) => (!partBought(a)) - (!partBought(b)) || byBought(a, b) || a.name.localeCompare(b.name)],
   name: ['Name A–Z', (a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name)], cost: ['Cost, highest first', (a, b) => num(b.cost) - num(a.cost)] };
 const pSort = () => PSORT[localStorage.getItem('rcr-psort')] ? localStorage.getItem('rcr-psort') : 'newest';
 function setPSort(k) { localStorage.setItem('rcr-psort', k); $('#plist').innerHTML = partsBody(); }
-const PTABS = [['stock', 'In stock', p => num(p.qty) > 0], ['given', 'Given to customers', usedUp], ['used', 'Used — who got it?', usedUnknown], ['out', 'Out of stock', p => num(p.qty) <= 0 && !usedUp(p) && !p.used], ['all', 'All', () => true]];
+const PTABS = [['stock', 'In stock', p => num(p.qty) > 0], ['given', 'Given to customers', usedUp], ['used', 'Used — who got it?', usedUnknown], ['out', 'Out of stock', p => num(p.qty) <= 0 && !usedUp(p) && !usedUnknown(p)], ['all', 'All', () => true]];
 function vInventory() {
   const ps = DB.parts.filter(p => num(p.qty) > 0), low = DB.parts.filter(isLow), tab = ui.pTab || 'stock';
   const cats = [...new Set(ps.map(p => p.cat).filter(Boolean))].sort();
@@ -3504,7 +3510,8 @@ function partsBody() {
     const gv = usedUp(p) && partGiven(p)[0];
     if (gv) return `✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${ref(gv)} · ${new Date(gv.t).toLocaleDateString()}`;
     if (usedUnknown(p)) { const us = partUses(p), lk = us.find(u => !u.sure && u.model) || us.find(u => !u.sure);
-      return lk ? `🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it?</button>` : `Used · <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a>`; }
+      const part = partGivenN(p) && partUnits(p) > 1 ? `<b>${partGivenN(p)} of ${partUnits(p)} given</b> · ` : '';
+      return part + (lk ? `🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it?</button>` : `Used · <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a>`); }
     return '';
   };
   return `<div class="tablewrap"><table class="t ptab"><tr><th>Part</th>${cCat ? '<th>Category</th>' : ''}${cSku ? '<th>SKU</th>' : ''}${cLoc ? '<th>Location</th>' : ''}<th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th>${cDeal ? '<th class="num">Charged</th><th class="num">Profit</th>' : ''}${cPr ? '<th class="num">Price</th>' : ''}${cMg ? '<th class="num">Margin</th>' : ''}<th style="text-align:center">In stock</th><th></th></tr>
@@ -3671,8 +3678,18 @@ function useOnTicket(pid) {
   if (!DB.tickets.length) return toast('No tickets yet. Check the device in first, then add the part.', 'err');
   pickTicket(`Put "${esc(partWords(p.name).slice(0, 50))}" on which ticket?`, list, t => tLabel(t, fit(t) ? ' <span class="tag green">fits</span>' : ''), t => partToTicket(pid, t.id));
 }
-function partToTicket(pid, tid) {
+// Before giving a part to a job: if every unit you bought is already given (and none is on the shelf), ask first.
+function giveGuard(p, here, go) {
+  if (num(p.qty) > 0 || !partSure(p) || partGivenN(p) < partUnits(p)) return go();
+  const uses = partUses(p).filter(u => u.sure), last = uses[0], from = last && last.eid && (p.given || {})[last.eid] ? last : null;
+  sheet(`Already given${last ? ` to ${esc(last.name || fmtPhone(last.phone) || '—')} · ${esc(last.ref)}` : ''}`, [
+    ...(from ? [[`↪ Move it to ${esc(here)} <span class="muted small">(unlink it from ${esc(from.ref)})</span>`, () => { delete p.given[from.eid]; upsert('parts', p); PU = { key: '', m: {} }; PS = { key: '' }; go(); }]] : []),
+    [`＋ I bought another one <span class="muted small">(${partUnits(p)} → ${partUnits(p) + 1} units)</span>`, () => { p.extraUnits = num(p.extraUnits) + 1; upsert('parts', p); PS = { key: '' }; go(); }]]);
+  if (!from && last) toast(`It's on ${last.ref}. To move it, take it off that ticket first.`);
+}
+function partToTicket(pid, tid, ok) {
   const p = DB.parts.find(x => x.id === pid), t = DB.tickets.find(x => x.id === tid); if (!p || !t) return;
+  if (!ok) return giveGuard(p, '#' + t.no, () => partToTicket(pid, tid, true));
   const before = { parts: JSON.parse(JSON.stringify(t.parts || [])), notes: JSON.parse(JSON.stringify(t.notes || [])), qty: p.qty };
   const pr = sheetPrice(p);
   t.parts = [...(t.parts || []), { desc: p.name, cost: p.cost || '', price: pr ? pr.toFixed(2) : '', invId: p.id, ...(num(p.price) ? {} : { pa: true }) }];
@@ -3686,7 +3703,8 @@ function partToTicket(pid, tid) {
 function confirmUse(pid, eid) {
   const p = DB.parts.find(x => x.id === pid), e = INV.find(x => x.id === eid); if (!p || !e) return;
   const who = `${nameFor(e) || 'this customer'} · invoice #${e.invno || '—'}`;
-  const set = (given, take) => {
+  const set = (given, take, ok) => {
+    if (given && !ok) return giveGuard(p, 'invoice ' + (e.invno || ''), () => set(given, take, true));
     if (given) { p.given = { ...(p.given || {}), [eid]: { at: nowISO(), stock: take } }; if (p.notGiven) delete p.notGiven[eid]; if (take) p.qty = num(p.qty) - 1; }
     else p.notGiven = { ...(p.notGiven || {}), [eid]: nowISO() };
     upsert('parts', p); PU = { key: '', m: {} }; partModal(pid); render();
@@ -3739,8 +3757,10 @@ function custPartJob(key, pid) {
     ...tix.map(t => [`🛠️ Ticket #${t.no}${t.invno ? ` + invoice ${esc(t.invno)}` : ''} · ${esc(new Date(t.created).toLocaleDateString())} · ${esc(devName(t))}${fitT(t) ? ' <span class="tag green">fits</span>' : ''}`, () => { partToTicket(pid, t.id); setTimeout(() => custModal(key), 350); }]),
     ...invs.map(e => [`🧾 Invoice ${esc(e.invno || '—')} · ${esc(e.date)} · ${esc(String(e.job || '').slice(0, 40))}${fitE(e) ? ' <span class="tag green">fits</span>' : ''}`, () => partToInvoice(pid, e.id, key)])]);
 }
-function partToInvoice(pid, eid, key) {
+function partToInvoice(pid, eid, key, ok) {
   const p = DB.parts.find(x => x.id === pid), e = INV.find(x => x.id === eid); if (!p || !e) return;
+  if ((p.given || {})[eid]) return toast(`Already linked to invoice ${e.invno || ''}.`);
+  if (!ok) return giveGuard(p, 'invoice ' + (e.invno || ''), () => partToInvoice(pid, eid, key, true));
   const take = num(p.qty) > 0;
   p.given = { ...(p.given || {}), [eid]: { at: nowISO(), stock: take } }; if (p.notGiven) delete p.notGiven[eid]; if (take) p.qty = num(p.qty) - 1;
   upsert('parts', p); PU = { key: '', m: {} }; PS = { key: '' };
