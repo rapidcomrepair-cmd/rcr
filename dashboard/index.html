@@ -427,7 +427,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-185710">
+<meta name="rcr-build" content="20261201-191001">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -435,7 +435,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796173006027">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796173444069">
 </head>
 <body>
 <div id="app">
@@ -3416,14 +3416,15 @@ function partBought(p) {
 }
 const partGiven = p => partUses(p).filter(u => u.sure);
 const usedUp = p => num(p.qty) <= 0 && partGiven(p).length > 0;
-const isLow = p => num(p.qty) <= num(p.min) && !usedUp(p);
+const usedUnknown = p => num(p.qty) <= 0 && p.used && !usedUp(p);          // a past purchase marked used, customer not known yet
+const isLow = p => num(p.qty) <= num(p.min) && !usedUp(p) && !p.used;
 // Inventory order (remembered on this device): newest purchase first by default.
 const byBought = (a, b) => (partBought(a) || '').localeCompare(partBought(b) || '');
 const PSORT = { newest: ['Newest purchase first', (a, b) => byBought(b, a) || a.name.localeCompare(b.name)], oldest: ['Oldest purchase first', (a, b) => (!partBought(a)) - (!partBought(b)) || byBought(a, b) || a.name.localeCompare(b.name)],
   name: ['Name A–Z', (a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name)], cost: ['Cost, highest first', (a, b) => num(b.cost) - num(a.cost)] };
 const pSort = () => PSORT[localStorage.getItem('rcr-psort')] ? localStorage.getItem('rcr-psort') : 'newest';
 function setPSort(k) { localStorage.setItem('rcr-psort', k); $('#plist').innerHTML = partsBody(); }
-const PTABS = [['stock', 'In stock', p => num(p.qty) > 0], ['given', 'Given to customers', usedUp], ['out', 'Out of stock', p => num(p.qty) <= 0 && !usedUp(p)], ['all', 'All', () => true]];
+const PTABS = [['stock', 'In stock', p => num(p.qty) > 0], ['given', 'Given to customers', usedUp], ['used', 'Used — who got it?', usedUnknown], ['out', 'Out of stock', p => num(p.qty) <= 0 && !usedUp(p) && !p.used], ['all', 'All', () => true]];
 function vInventory() {
   const ps = DB.parts.filter(p => num(p.qty) > 0), low = DB.parts.filter(isLow), tab = ui.pTab || 'stock';
   const cats = [...new Set(ps.map(p => p.cat).filter(Boolean))].sort();
@@ -3438,9 +3439,9 @@ function partsBody() {
   const q = ui.pq.trim().toLowerCase();
   const inTab = (PTABS.find(x => x[0] === (ui.pTab || 'stock')) || PTABS[0])[2];
   const list = DB.parts.filter(p => (q || inTab(p)) && (!ui.pLow || isLow(p)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort(PSORT[pSort()][1]);
-  if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
+  if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'used' ? 'No used parts waiting for a customer. Past purchases you import as "Used already" land here until you say who got them.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
   return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
-   ${list.map(p => { const lowp = isLow(p), gv = usedUp(p) && partGiven(p)[0]; const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}${gv ? `<div class="small">✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${gv.tid ? `<a href="#" onclick="editTicket('${gv.tid}');return false">${esc(gv.ref)}</a>` : `<a href="#" onclick="invModal(${js(gv.eid)});return false">${esc(gv.ref)}</a>`} · ${new Date(gv.t).toLocaleDateString()}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
+   ${list.map(p => { const lowp = isLow(p), gv = usedUp(p) && partGiven(p)[0]; const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}${usedUnknown(p) ? (lk => lk ? `<div class="small">🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} · ${esc(lk.dev)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it this one?</button></div>` : `<div class="small muted">Used — customer not known. <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a></div>`)(partUses(p).find(u => !u.sure)) : ''}${gv ? `<div class="small">✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${gv.tid ? `<a href="#" onclick="editTicket('${gv.tid}');return false">${esc(gv.ref)}</a>` : `<a href="#" onclick="invModal(${js(gv.eid)});return false">${esc(gv.ref)}</a>`} · ${new Date(gv.t).toLocaleDateString()}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
    <td class="small" style="white-space:nowrap">${(b => b ? `${fmtDs(b)}<div class="muted">${ago(Date.parse(b + 'T12:00'))}</div>` : '')(partBought(p))}</td>
    <td class="num">${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
    <td style="text-align:center;white-space:nowrap"><button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}</td>
@@ -3578,11 +3579,12 @@ function partToTicket(pid, tid) {
   const before = { parts: JSON.parse(JSON.stringify(t.parts || [])), notes: JSON.parse(JSON.stringify(t.notes || [])), qty: p.qty };
   const pr = sheetPrice(p);
   t.parts = [...(t.parts || []), { desc: p.name, cost: p.cost || '', price: pr ? pr.toFixed(2) : '', invId: p.id, ...(num(p.price) ? {} : { pa: true }) }];
-  t.notes = [...(t.notes || []), { t: nowISO(), x: `Part from stock: ${p.name}${pr ? ' (' + money(pr) + ')' : ''}` }];
-  p.qty = num(p.qty) - 1;
+  const already = p.used && num(p.qty) <= 0;          // a past purchase already counted as used: link it, don't take stock again
+  t.notes = [...(t.notes || []), { t: nowISO(), x: `${already ? 'Part' : 'Part from stock'}: ${p.name}${pr ? ' (' + money(pr) + ')' : ''}` }];
+  if (!already) p.qty = num(p.qty) - 1;
   upsert('tickets', t); upsert('parts', p); PU = { key: '', m: {} };
   closeModal(true); render();
-  toast(`Added to #${t.no} ${t.name || ''} — ${num(p.qty)} left in stock.`, 'ok', [['Open ticket', () => editTicket(t.id)], ['Undo', () => { t.parts = before.parts; t.notes = before.notes; p.qty = before.qty; upsert('tickets', t); upsert('parts', p); PU = { key: '', m: {} }; render(); toast('Undone.'); }]]);
+  toast(`Added to #${t.no} ${t.name || ''}${already ? '' : ` — ${num(p.qty)} left in stock`}.`, 'ok', [['Open ticket', () => editTicket(t.id)], ['Undo', () => { t.parts = before.parts; t.notes = before.notes; p.qty = before.qty; upsert('tickets', t); upsert('parts', p); PU = { key: '', m: {} }; render(); toast('Undone.'); }]]);
 }
 function confirmUse(pid, eid) {
   const p = DB.parts.find(x => x.id === pid), e = INV.find(x => x.id === eid); if (!p || !e) return;
@@ -3874,7 +3876,7 @@ function impRead() {
   P.spread = true; IMP = P; impReview();
 }
 function impTargets(sel) {
-  return `<option value="stock" ${sel === 'stock' ? 'selected' : ''}>📦 Stock (add to inventory)</option><option value="none" ${sel === 'none' ? 'selected' : ''}>Just track it</option>` +
+  return `<option value="stock" ${sel === 'stock' ? 'selected' : ''}>📦 Stock (add to inventory)</option><option value="used" ${sel === 'used' ? 'selected' : ''}>✅ Used already (inventory at 0)</option><option value="none" ${sel === 'none' ? 'selected' : ''}>Just track it</option>` +
     DB.tickets.filter(t => OPEN.includes(t.status)).sort((a, b) => (b.status === 'parts') - (a.status === 'parts') || b.no - a.no).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>#${t.no} ${esc(t.name)} — ${esc(devName(t))}</option>`).join('');
 }
 function impExtra() {        // tax + shipping split over the chosen items by price
@@ -3911,21 +3913,28 @@ function impSync() {
   $('#imptot').innerHTML = `${plural(on.length, 'item')} · items ${money(items)}${P.tax ? ` · tax ${money(P.tax)}` : ''}${P.ship ? ` · shipping ${money(P.ship)}` : ''}${P.total ? ` · <b>order total ${money(P.total)}</b>` : ''}`;
   const b = $('.mbox footer .btn.pri'); if (b) b.textContent = on.length ? `Import ${plural(on.length, 'item')}` : P.items.some(i => i.dup) ? 'Update order' : 'Import';
 }
+function impSaveQuiet() { QUIET_IMP = true; try { impSave(); } finally { QUIET_IMP = false; } }
+let QUIET_IMP = false;
 function impSave() {
-  impSync(); const P = IMP, f = impExtra(), wait = $('#impwait') && $('#impwait').checked;
+  if (!QUIET_IMP) impSync(); const P = IMP, f = impExtra(), wait = !QUIET_IMP && $('#impwait') && $('#impwait').checked;
   const add = P.items.filter(i => i.on && !i.dup);
   if (add.some(i => !i.title.trim())) return toast('Give every checked item a name (or uncheck it).', 'err');
   let n = 0, upd = 0; const recv = [];
   for (const it of add) {
-    const to = it.to, t = to !== 'stock' && to !== 'none' ? DB.tickets.find(x => x.id === to) : null;
-    const p = to === 'stock' ? DB.parts.find(x => x.name.toLowerCase() === it.title.trim().toLowerCase()) : null;
+    const to = it.to, t = !['stock', 'none', 'used'].includes(to) ? DB.tickets.find(x => x.id === to) : null;
+    let p = to === 'stock' || to === 'used' ? DB.parts.find(x => x.name.toLowerCase() === it.title.trim().toLowerCase()) : null;
+    if (to === 'used') {          // a past purchase that's already been used: an Inventory record at 0, with its purchase date and cost
+      if (!p) p = { id: uid(), name: it.title.trim(), qty: 0, min: 0, cost: f(it) ? f(it).toFixed(2) : '', supplier: P.supplier, url: it.link || '' };
+      p.used = true; p.min = 0; if (P.ordered && (!p.bought || P.ordered > p.bought)) p.bought = P.ordered;
+      upsert('parts', p);
+    }
     const o = { id: uid(), part: it.title.trim(), supplier: P.supplier, orderNo: P.orderNo, qty: num(it.qty) || 1, cost: f(it) ? f(it).toFixed(2) : '', ordered: P.ordered || today(), eta: P.eta,
-      tracking: P.tracking, status: P.status === 'received' ? 'ordered' : P.status, url: it.link || P.url || '', ticketId: t ? t.id : '', addToStock: to === 'stock', invId: p ? p.id : '',
+      tracking: P.tracking, status: to === 'used' ? 'received' : P.status === 'received' ? 'ordered' : P.status, ...(to === 'used' ? { receivedOn: P.eta || P.ordered || today() } : {}), url: it.link || P.url || '', ticketId: t ? t.id : '', addToStock: to === 'stock', invId: p ? p.id : '',
       notes: `Imported from ${P.supplier || 'a'} order${P.spread && (P.tax || P.ship) ? ' (cost includes tax' + (P.ship ? '/shipping' : '') + ')' : ''}` };
     upsert('orders', o); n++;
     if (t) { (t.notes = t.notes || []).push({ t: nowISO(), x: `Part ordered: ${o.part}${o.cost ? ' (' + money(num(o.cost)) + ')' : ''} — ${P.supplier || ''} order ${P.orderNo || ''}`.trim() }); upsert('tickets', t);
       if (wait && P.status !== 'received' && ['checkin', 'diag', 'approval', 'repair'].includes(t.status)) setStatus(t.id, 'parts', true); }
-    if (P.status === 'received') recv.push(o.id);
+    if (P.status === 'received' && to !== 'used') recv.push(o.id);
   }
   for (const it of P.items.filter(i => i.dup)) {          // already imported: bring tracking / ETA / status up to date
     const o = it.dup; let ch = false;
@@ -3934,6 +3943,7 @@ function impSave() {
     if (P.status === 'received' && !['received', 'cancelled'].includes(o.status)) recv.push(o.id);
     if (ch) { upsert('orders', o); upd++; }
   }
+  if (QUIET_IMP) { recv.forEach(id => orderStatus(id, 'received')); const off = L => L && L.filter(o => o.P.orderNo !== P.orderNo); GM.list = off(GM.list); EB.list = off(EB.list); gmHide(P.orderNo, P.sig); return; }
   closeModal(true); IMP = null;
   recv.forEach(id => orderStatus(id, 'received'));
   if (!recv.length) render(); if (view !== 'orders') go('orders');
@@ -4035,13 +4045,14 @@ function gmailList() {
   const L = gmPending(), eb = GM.view === 'ebay';
   if (!L.length) return toast(eb ? 'Nothing new from eBay.' : 'Nothing new from Gmail.', 'ok');
   if (!leaveModal()) return;
-  modal(eb ? `🛒 From eBay — ${plural(L.length, 'order')}` : `📬 From Gmail — ${plural(L.length, 'order')}`, `<p class="small muted" style="margin-top:0">${eb ? 'Orders from your eBay purchases page, sent by the eBay → RCR button in Chrome. Review one to import it (or update the order you already have). Orders already in Parts Orders with nothing new are left out.' + (EB.cancelled ? ` ${plural(EB.cancelled, 'cancelled order')} left out.` : '') :'Amazon / eBay order emails in the shop Gmail. Review one to import it (or update the order you already have).'}</p>
+  modal(eb ? `🛒 From ${EB.site === 'amazon' ? 'Amazon' : 'eBay'} — ${plural(L.length, 'order')}` : `📬 From Gmail — ${plural(L.length, 'order')}`, `<p class="small muted" style="margin-top:0">${eb ? (EB.site === 'amazon' ? 'Orders from your Amazon order list, sent by the RCR button in Chrome.' : 'Orders from your eBay purchases page, sent by the RCR button in Chrome.') + ' Review one to import it (or update the order you already have). Orders already in Parts Orders with nothing new are left out.' + (EB.cancelled ? ` ${plural(EB.cancelled, 'cancelled order')} left out.` : '') :'Amazon / eBay order emails in the shop Gmail. Review one to import it (or update the order you already have).'}</p>
     ${L.map(({ P, kind }, i) => `<div class="gmrow"><div class="grow"><div><b>${esc(P.supplier)}</b> ${esc(P.orderNo)} <span class="tag ${kind === 'new' ? 'blue' : 'amber'}">${kind === 'new' ? 'New order' : P.status === 'received' ? 'Delivered' : P.status === 'shipped' ? 'Shipped' : 'Update'}</span></div>
       <div class="small">${P.items.map(it => esc(it.title.slice(0, 70)) + (num(it.cost) ? ' · ' + money(num(it.cost)) : '')).join('<br>') || '<span class="muted">No item details in the email — you can type them in</span>'}</div>
       <div class="small muted">${P.ordered ? 'Ordered ' + fmtDs(P.ordered) : ''}${P.eta ? ' · ' + (P.status === 'received' ? 'delivered ' : 'ETA ') + fmtDs(P.eta) : ''}${P.total ? ' · total ' + money(P.total) : ''}${P.mails > 1 ? ' · ' + P.mails + ' emails' : ''}</div></div>
       <div class="gmbtn"><button class="btn sm pri" onclick="gmReview(${i})">Review</button><button class="btn sm" title="Don't show this order again (until it changes)" onclick="gmHide(${js(P.orderNo)},${js(P.sig)});gmailList()">Hide</button></div></div>`).join('')}`,
-    eb ? `<span class="small muted">Read ${new Date(EB.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span><span class="grow"></span><button class="btn" onclick="closeModal();ebayGet()">🛒 eBay purchases page</button>`
-      : `<span class="small muted">Checked ${GM.at ? new Date(GM.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span><span class="grow"></span><button class="btn" onclick="closeModal();gmailCheck()">⟳ Check again</button>`, true);
+    (L.some(o => o.kind === 'new' && pastOrder(o.P)) ? `<button class="btn pri" onclick="gmImportPast()" title="Older delivered orders go into Inventory at 0 (already used), with date and cost">✅ Import ${plural(L.filter(o => o.kind === 'new' && pastOrder(o.P)).length, 'past order')} as used</button>` : '') +
+    (eb ? `<span class="small muted">Read ${new Date(EB.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span><span class="grow"></span><button class="btn" onclick="closeModal();ebayGet()">🛒 Purchases page</button>`
+      : `<span class="small muted">Checked ${GM.at ? new Date(GM.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span><span class="grow"></span><button class="btn" onclick="closeModal();gmailCheck()">⟳ Check again</button>`), true);
 }
 /* ---- 🛒 eBay → RCR: a small Chrome add-on (Claude Projects/RCR/eBay to RCR, loaded unpacked) reads the eBay purchases page
    the owner is on when they click its toolbar button, and posts each order's text here. Same review list as Gmail. ---- */
@@ -4055,10 +4066,13 @@ function ebayIn(d) {
   // eBay's buttons and notices on each order card are not item names
   const JUNK = /^(the item has been cancell?ed\.?|this order (has been|was) cancell?ed\.?|you'?ve requested to return this item\.?|return (requested|started|in progress|closed)\.?|view return details|view (order )?details|more actions|leave feedback|contact (the )?seller|return (this )?items?|track (your )?package|buy (it )?again|view similar items|sell (it|one) like this|add (a )?note|hide order|view receipt|pay now)$/i;
   const CXL = /^(the item has been cancell?ed\.?\s*|this order (has been|was) cancell?ed\.?\s*|you'?ve requested to return this item\.?\s*|return (requested|started|in progress|closed)\.?\s*)?(view (order |return )?details\s*)?/i;
-  const ps = d.orders.slice(0, 100).map(o => {
+  const amz = d.site === 'amazon', SUP = amz ? 'Amazon' : 'eBay';
+  const ps = d.orders.slice(0, 200).map(o => {
     const raw = String(o.text || '');
-    const P = parsePurchase('eBay order\n' + raw.split('\n').filter(l => !JUNK.test(l.trim())).join('\n'));
-    P.supplier = 'eBay'; if (!P.orderNo && /^\d{2}-\d{5}-\d{5}$/.test(o.no)) P.orderNo = o.no;
+    const lines = raw.split('\n').map(l => l.trim()).filter(l => l && !JUNK.test(l));
+    const P = parsePurchase(SUP + ' order\n' + lines.join('\n'));
+    P.supplier = SUP; if (!P.orderNo && (amz ? /^\d{3}-\d{7}-\d{7}$/ : /^\d{2}-\d{5}-\d{5}$/).test(o.no)) P.orderNo = o.no;
+    if (amz) amzItems(P, lines);
     P.items.forEach(it => { it.title = it.title.replace(CXL, '').trim(); });
     // the purchases page shows each item twice (picture link + title): keep one of each (a real quantity shows as "Quantity: 2")
     // (compared loosely: letters/digits only, and one cut short counts as the same; a cut-short copy gives way to the full title)
@@ -4073,12 +4087,26 @@ function ebayIn(d) {
   // cancelled orders that were never imported are left out (one already in Parts Orders is left for you to cancel there)
   EB.cancelled = merged.filter(P => P.cancelled && !DB.orders.some(o => o.orderNo === P.orderNo)).length;
   EB.list = merged.filter(P => !(P.cancelled && !DB.orders.some(o => o.orderNo === P.orderNo))).map(P => ({ P, kind: gmKind(P) })).filter(o => o.kind !== 'same');
-  EB.at = Date.now(); GM.view = 'ebay';
+  EB.at = Date.now(); EB.site = amz ? 'amazon' : 'ebay'; GM.view = 'ebay';
   if (location.hash !== '#orders') location.hash = 'orders'; else softRender();
   const n = gmPending().length, all = Object.keys(byNo).length;
-  if (!all) return toast("eBay → RCR: couldn't read any orders from that page.", 'err');
-  if (!n) return toast(`🛒 eBay: ${plural(all, 'order')} read — nothing new; they're all in Parts Orders already.`, 'ok');
+  if (!all) return toast(`${SUP} → RCR: couldn't read any orders from that page.`, 'err');
+  if (!n) return toast(`🛒 ${SUP}: ${plural(all, 'order')} read — nothing new; they're all in Parts Orders already.`, 'ok');
   setTimeout(gmailList, 50);
+}
+// Amazon's "Your Orders" list: buttons and labels that aren't item names, and item titles when the list shows no item prices
+const AMZ_JUNK = /^(order placed|total|ship to|order #|view order details|view invoice|invoice|buy it again|view your item|track package|return or replace items?|return items?|write a product review|get product support|leave seller feedback|archive order|ask product question|share gift receipt|problem with order|get help|return window closed on .*|return eligible through .*|your package was left .*|package was handed .*|delivered|arriving .*|now arriving .*|shipped|not yet shipped|cancelled|refunded|sold by:.*|supplied by:.*|condition:.*|\$[\d,.]+|[a-z]+ \d{1,2}, \d{4})$/i;
+function amzItems(P, lines) {
+  // the list puts each label on its own line: "Order placed" / "November 10, 2026", "Total" / "$45.99"
+  const after = rx => { const i = lines.findIndex(l => rx.test(l)); return i >= 0 ? (lines[i].replace(rx, '').trim() || lines[i + 1] || '') : ''; };
+  if (!P.ordered) { const d = datesIn(after(/^order placed:?/i), Date.now())[0]; if (d) P.ordered = d; }
+  if (!num(P.total)) { const m = after(/^(order )?total:?/i).match(/\$\s*([\d,]+\.\d\d)/); if (m) P.total = num(m[1].replace(/,/g, '')); }
+  if (!P.status && lines.some(l => /^delivered\b/i.test(l))) P.status = 'received';
+  if (P.items.some(it => num(it.cost))) return;          // an order details page has item prices: parsePurchase already read them
+  const titles = lines.filter(l => l.length >= 25 && !AMZ_JUNK.test(l) && !/order|total|deliver|arriv|return|invoice|ship to/i.test(l) && /[a-z]/i.test(l)).filter((l, i, a) => a.indexOf(l) === i);
+  if (!titles.length) return;
+  P.items = titles.slice(0, 12).map(t => ({ title: t.slice(0, 200), qty: 1, cost: titles.length === 1 && P.total ? String(num(P.total) - num(P.tax) - num(P.ship)) : '' }));
+  if (titles.length > 1) P.noPrices = true;
 }
 function ebayGet() {          // 🛒 Get eBay purchases: open the purchases page (the add-on does the rest), or explain the one-time setup
   if (ebayExt()) { window.open(EBAY_ORDERS, '_blank'); return toast('On the eBay page, click the RCR button in Chrome\'s toolbar (top right) to send the purchases here.'); }
@@ -4093,13 +4121,29 @@ function ebayGet() {          // 🛒 Get eBay purchases: open the purchases pag
     <p class="small muted">It only reads the eBay page you're on, and only when you click it. Nothing is sent anywhere except into this dashboard. Works on a computer (Chrome), not on the iPhone.</p>`,
     `<button class="btn" onclick="closeModal()">Close</button><a class="btn" target="_blank" href="${EBAY_ORDERS}">eBay purchases ↗</a>`);
 }
+// A past purchase: delivered (or ordered) more than 14 days ago. Those default to "Used already" and can be imported in one go.
+const pastOrder = P => (P.status === 'received' || !P.status) && P.ordered && daysSince(P.ordered) > 14;
+function gmImportPast() {
+  const L = gmPending().filter(o => o.kind === 'new' && pastOrder(o.P) && o.P.items.some(it => it.title));
+  if (!L.length) return toast('No past orders to import here.', 'ok');
+  const items = sum(L, o => o.P.items.filter(it => it.title).length);
+  if (!confirm(`Import ${plural(L.length, 'past order')} (${plural(items, 'item')}) as parts you've already used?\n\nEach item goes into Inventory at 0 with its purchase date and cost (tax/shipping spread in), and into Parts Orders as received. Nothing goes into stock. You can then say which customer got each one.`)) return;
+  for (const o of L) {
+    const P = JSON.parse(JSON.stringify(o.P)); P.fromGmail = true; P.spread = true;
+    P.items = P.items.filter(it => it.title).map(it => ({ ...it, on: true, to: 'used' }));
+    IMP = P; impSaveQuiet();
+  }
+  IMP = null; render(); toast(`Imported ${plural(items, 'past part')} from ${plural(L.length, 'order')} — see Inventory › Used.`, 'ok', [['Open Inventory', () => { ui.pTab = 'used'; go('inventory'); }]]);
+  if (gmPending().length) setTimeout(gmailList, 400); else closeModal(true);
+}
 function gmReview(i) {
   const o = gmPending()[i]; if (!o) return;
   const P = JSON.parse(JSON.stringify(o.P)); P.fromGmail = true;
   const dupOf = it => DB.orders.find(x => x.orderNo === P.orderNo && x.part.toLowerCase().slice(0, 25) === it.title.toLowerCase().slice(0, 25));
   if (!P.items.length) P.items.push({ title: '', qty: 1, cost: '' });
   const have = DB.orders.filter(x => x.orderNo === P.orderNo);
-  P.items.forEach(it => { it.on = true; it.dup = dupOf(it) || (have.length && !it.title ? have[0] : null); if (it.dup) it.on = false; const t = it.dup ? null : guessTicket(it.title); it.to = it.dup ? (it.dup.ticketId || 'stock') : t ? t.id : 'stock'; });
+  const old = pastOrder(P);
+  P.items.forEach(it => { it.on = true; it.dup = dupOf(it) || (have.length && !it.title ? have[0] : null); if (it.dup) it.on = false; const t = it.dup || old ? null : guessTicket(it.title); it.to = it.dup ? (it.dup.ticketId || 'stock') : t ? t.id : old ? 'used' : 'stock'; });
   // order already imported under other item names (e.g. typed by hand): treat every item as that order, just update it
   if (have.length && !P.items.some(it => it.dup)) P.items.forEach((it, k) => { it.dup = have[Math.min(k, have.length - 1)]; it.on = false; });
   P.spread = true; IMP = P; impReview();
