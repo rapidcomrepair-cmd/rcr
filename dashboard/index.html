@@ -427,7 +427,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-184934">
+<meta name="rcr-build" content="20261201-185710">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -435,7 +435,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796172546345">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796173006027">
 </head>
 <body>
 <div id="app">
@@ -3417,6 +3417,12 @@ function partBought(p) {
 const partGiven = p => partUses(p).filter(u => u.sure);
 const usedUp = p => num(p.qty) <= 0 && partGiven(p).length > 0;
 const isLow = p => num(p.qty) <= num(p.min) && !usedUp(p);
+// Inventory order (remembered on this device): newest purchase first by default.
+const byBought = (a, b) => (partBought(a) || '').localeCompare(partBought(b) || '');
+const PSORT = { newest: ['Newest purchase first', (a, b) => byBought(b, a) || a.name.localeCompare(b.name)], oldest: ['Oldest purchase first', (a, b) => (!partBought(a)) - (!partBought(b)) || byBought(a, b) || a.name.localeCompare(b.name)],
+  name: ['Name A–Z', (a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name)], cost: ['Cost, highest first', (a, b) => num(b.cost) - num(a.cost)] };
+const pSort = () => PSORT[localStorage.getItem('rcr-psort')] ? localStorage.getItem('rcr-psort') : 'newest';
+function setPSort(k) { localStorage.setItem('rcr-psort', k); $('#plist').innerHTML = partsBody(); }
 const PTABS = [['stock', 'In stock', p => num(p.qty) > 0], ['given', 'Given to customers', usedUp], ['out', 'Out of stock', p => num(p.qty) <= 0 && !usedUp(p)], ['all', 'All', () => true]];
 function vInventory() {
   const ps = DB.parts.filter(p => num(p.qty) > 0), low = DB.parts.filter(isLow), tab = ui.pTab || 'stock';
@@ -3425,14 +3431,15 @@ function vInventory() {
     ${kpi('Stock value (cost)', money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.cost))), 'retail ' + money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.price))), '')}${kpi('Low / out of stock', low.length, low.length ? 'click to show' : 'all stocked', "ui.pLow=!ui.pLow;ui.pTab='all';render()", low.length ? 'alert' : 'good')}</div>
    <div class="dstrip chips-row">${PTABS.map(([k, l, f]) => `<button class="chipbtn ${tab === k ? 'on' : ''}" onclick="ui.pTab='${k}';render()">${l} <b>${DB.parts.filter(f).length}</b></button>`).join('')}</div>
    <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${DB.parts.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(DB.parts.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;$('#plist').innerHTML=partsBody()">
+    <select class="inp" style="width:auto" title="Sort the parts" onchange="setPSort(this.value)">${Object.entries(PSORT).map(([k, [l]]) => `<option value="${k}" ${pSort() === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label class="row small"><input type="checkbox" ${ui.pLow ? 'checked' : ''} onchange="ui.pLow=this.checked;$('#plist').innerHTML=partsBody()"> Low stock only</label></div><div id="plist">${partsBody()}</div>`;
 }
 function partsBody() {
   const q = ui.pq.trim().toLowerCase();
   const inTab = (PTABS.find(x => x[0] === (ui.pTab || 'stock')) || PTABS[0])[2];
-  const list = DB.parts.filter(p => (q || inTab(p)) && (!ui.pLow || isLow(p)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
+  const list = DB.parts.filter(p => (q || inTab(p)) && (!ui.pLow || isLow(p)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort(PSORT[pSort()][1]);
   if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
-  return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th>Purchased</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
+  return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
    ${list.map(p => { const lowp = isLow(p), gv = usedUp(p) && partGiven(p)[0]; const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}${gv ? `<div class="small">✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${gv.tid ? `<a href="#" onclick="editTicket('${gv.tid}');return false">${esc(gv.ref)}</a>` : `<a href="#" onclick="invModal(${js(gv.eid)});return false">${esc(gv.ref)}</a>`} · ${new Date(gv.t).toLocaleDateString()}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
    <td class="small" style="white-space:nowrap">${(b => b ? `${fmtDs(b)}<div class="muted">${ago(Date.parse(b + 'T12:00'))}</div>` : '')(partBought(p))}</td>
    <td class="num">${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
