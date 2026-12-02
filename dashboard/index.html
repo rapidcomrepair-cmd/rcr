@@ -427,7 +427,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-183424">
+<meta name="rcr-build" content="20261201-184440">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -435,7 +435,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796171582157">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796172239758">
 </head>
 <body>
 <div id="app">
@@ -834,7 +834,7 @@ function go(v) { if (location.hash !== '#' + v) location.hash = v; else render()
 window.addEventListener('hashchange', () => render());
 function navHTML() {
   const open = DB.tickets.filter(t => OPEN.includes(t.status)).length, fu = followItems().length,
-    low = DB.parts.filter(p => num(p.qty) <= num(p.min)).length, tdAppts = DB.appts.filter(a => !a.done && a.date === today()).length,
+    low = DB.parts.filter(isLow).length, tdAppts = DB.appts.filter(a => !a.done && a.date === today()).length,
     lateOrders = DB.orders.filter(o => !['received', 'cancelled'].includes(o.status)).length;
   const ct = { tickets: open, follow: fu, inventory: low, calendar: tdAppts, orders: lateOrders, quotes: (DB.quotes || []).filter(q => q.status === 'open').length };
   const hot = { follow: fu > 0, inventory: low > 0 };
@@ -854,7 +854,7 @@ function tabSlots() {
 }
 function tabbarHTML() {
   const ct = { tickets: DB.tickets.filter(t => OPEN.includes(t.status)).length, follow: followItems().length, calendar: DB.appts.filter(a => !a.done && a.date === today()).length,
-    inventory: DB.parts.filter(p => num(p.qty) <= num(p.min)).length, orders: DB.orders.filter(o => !['received', 'cancelled'].includes(o.status)).length };
+    inventory: DB.parts.filter(isLow).length, orders: DB.orders.filter(o => !['received', 'cancelled'].includes(o.status)).length };
   const it = k => k === 'menu' ? `<a onclick="document.body.classList.add('navopen')"><span class="ti">☰</span>More</a>`
     : `<a class="${view === k ? 'on' : ''}" onclick="go('${k}')"><span class="ti">${tabIcon(k)}${ct[k] ? `<b>${ct[k]}</b>` : ''}</span>${TAB_LABEL[k]}</a>`;
   const s = tabSlots();
@@ -1070,7 +1070,7 @@ function followItems() {
   }
   for (const o of DB.orders) if (!['received', 'cancelled'].includes(o.status) && o.eta && o.eta < td) out.push({ sev: 2, ic: '🚚', grp: 'Parts orders past ETA', tx: `${o.part}${o.supplier ? ' from ' + o.supplier : ''}`, s: `ETA ${fmtD(o.eta)}${o.tracking ? ' · tracking ' + o.tracking : ''}${o.ticketId ? ' · ' + ticketRef(o.ticketId) : ''}`, ac: `<button class="btn sm" onclick="orderStatus('${o.id}','received')">Received</button><button class="btn sm" onclick="editOrder('${o.id}')">Edit</button>` });
   for (const e of INV) if (e.status === 'unpaid' && isRev(e)) { const d = Math.floor((Date.now() - e.t) / 864e5); if (d >= 3) out.push({ sev: d > 14 ? 3 : 2, ic: '💵', grp: 'Unpaid invoices', tx: `Invoice ${e.invno || '(no #)'} — ${e.name} — ${money(e.total)}`, s: `${e.date} · ${plural(d, 'day')} ago · ${e.job}`, ac: `${payBtn(e)} <button class="btn sm" onclick="invModal(${js(e.id)})">View</button>` }); }
-  for (const p of DB.parts) if (num(p.qty) <= num(p.min) && !DB.orders.some(o => o.invId === p.id && !['received', 'cancelled'].includes(o.status))) out.push({ sev: 1, ic: '📉', grp: 'Low stock', tx: `${p.name}`, s: `${num(p.qty)} left (minimum ${num(p.min)})${p.supplier ? ' · ' + p.supplier : ''}`, ac: `<button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button><button class="btn sm" onclick="ebaySearch(${js(partWords(p.name))})">🛒 eBay</button>` });
+  for (const p of DB.parts) if (isLow(p) && !DB.orders.some(o => o.invId === p.id && !['received', 'cancelled'].includes(o.status))) out.push({ sev: 1, ic: '📉', grp: 'Low stock', tx: `${p.name}`, s: `${num(p.qty)} left (minimum ${num(p.min)})${p.supplier ? ' · ' + p.supplier : ''}`, ac: `<button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button><button class="btn sm" onclick="ebaySearch(${js(partWords(p.name))})">🛒 eBay</button>` });
   for (const l of DB.leads || []) if (leadSt(l) === 'new' && leadAge(l) <= 7) { const p = digits(l.phone).slice(-10); out.push({ sev: 2, ic: '🎯', grp: 'New website leads', tx: `${l.name || l.email || fmtPhone(l.phone)}`, s: `Reached out ${leadAge(l) <= 0 ? 'today' : plural(leadAge(l), 'day') + ' ago'} · ${[fmtPhone(l.phone), l.email].filter(Boolean).join(' · ')}`, ac: `${p.length === 10 ? `<a class="btn sm" href="tel:${p}" onclick="leadTouch('${l.id}','Called')">📞 Call</a><a class="btn sm" href="sms:+1${p}?body=${encodeURIComponent(fillLead(S().msgLead, l))}" onclick="leadTouch('${l.id}','Texted')">💬 Text</a>` : ''}<button class="btn sm" onclick="go('leads')">Leads →</button>` }); }
   for (const q of DB.quotes || []) { const d = daysSince(q.created), p = digits(q.phone).replace(/^1(?=\d{10}$)/, '');      // 🌐 website requests nobody has answered yet
     if (q.src === 'web' && q.status === 'open' && !q.sentAt && d <= 14) out.push({ sev: 3, ic: '🌐', grp: 'New quote requests from the website', tx: `${q.name || fmtPhone(q.phone) || q.email || 'No name'} — ${q.need || quoteDev(q) || 'quote request'}`, s: esc(`${d <= 0 ? 'Today' : plural(d, 'day') + ' ago'}${q.webPref ? ' · ' + q.webPref : ''}${q.issue ? ' · “' + q.issue.slice(0, 80) + (q.issue.length > 80 ? '…' : '') + '”' : ''}`), ac: `<button class="btn sm pri" onclick="quoteModal('${q.id}')">💲 Price it</button>${p.length === 10 ? `<a class="btn sm" href="tel:${p}">📞 Call</a><button class="btn sm" onclick="quoteInvite('${q.id}')">💬 Text</button>` : ''}` }); }
@@ -1821,7 +1821,7 @@ function vHome() {
   const rev = (a, b) => sum(INV.filter(e => isRev(e) && e.t >= a && e.t < b), e => e.total);
   const thisM = rev(mA, Infinity), lastSame = rev(lmA, lmA + (Date.now() - mA)), lastFull = rev(lmA, mA);
   const yA = new Date(now.getFullYear(), 0, 1).getTime(), ytd = rev(yA, Infinity), lytd = rev(new Date(now.getFullYear() - 1, 0, 1).getTime(), new Date(now.getFullYear() - 1, now.getMonth(), now.getDate() + 1).getTime());
-  const unpaid = INV.filter(e => e.status === 'unpaid' && isRev(e)), low = DB.parts.filter(p => num(p.qty) <= num(p.min));
+  const unpaid = INV.filter(e => e.status === 'unpaid' && isRev(e)), low = DB.parts.filter(isLow);
   const wkA = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()).toISOString();
   const inWk = DB.tickets.filter(t => t.created >= wkA).length, outWk = DB.tickets.filter(t => t.pickedUp && t.pickedUp >= wkA).length;
   const chg = (a, b) => b ? `<span class="${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} ${Math.abs(Math.round((a - b) / b * 100))}%</span>` : '';
@@ -3406,20 +3406,28 @@ function contAfterSignIn() {
 }
 
 /* ============ INVENTORY ============ */
+/* A part used up on a customer's job (0 left, and a ticket or confirmed invoice got it) is "given out": it moves to its own tab and
+   isn't a low-stock alert. Parts at 0 that nobody got are "out of stock" (reorder?). */
+const partGiven = p => partUses(p).filter(u => u.sure);
+const usedUp = p => num(p.qty) <= 0 && partGiven(p).length > 0;
+const isLow = p => num(p.qty) <= num(p.min) && !usedUp(p);
+const PTABS = [['stock', 'In stock', p => num(p.qty) > 0], ['given', 'Given to customers', usedUp], ['out', 'Out of stock', p => num(p.qty) <= 0 && !usedUp(p)], ['all', 'All', () => true]];
 function vInventory() {
-  const ps = DB.parts, low = ps.filter(p => num(p.qty) <= num(p.min));
+  const ps = DB.parts.filter(p => num(p.qty) > 0), low = DB.parts.filter(isLow), tab = ui.pTab || 'stock';
   const cats = [...new Set(ps.map(p => p.cat).filter(Boolean))].sort();
-  return `<div class="grid kpis">${kpi('Items', ps.length, cats.length + ' categories', '')}${kpi('Units in stock', sum(ps, p => Math.max(0, num(p.qty))), '', '')}
-    ${kpi('Stock value (cost)', money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.cost))), 'retail ' + money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.price))), '')}${kpi('Low / out of stock', low.length, low.length ? 'click to show' : 'all stocked', "ui.pLow=!ui.pLow;render()", low.length ? 'alert' : 'good')}</div>
-   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${ps.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(ps.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;$('#plist').innerHTML=partsBody()">
+  return `<div class="grid kpis">${kpi('Items in stock', ps.length, (DB.parts.length - ps.length) + ' more used up or out', '')}${kpi('Units in stock', sum(ps, p => Math.max(0, num(p.qty))), '', '')}
+    ${kpi('Stock value (cost)', money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.cost))), 'retail ' + money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.price))), '')}${kpi('Low / out of stock', low.length, low.length ? 'click to show' : 'all stocked', "ui.pLow=!ui.pLow;ui.pTab='all';render()", low.length ? 'alert' : 'good')}</div>
+   <div class="dstrip chips-row">${PTABS.map(([k, l, f]) => `<button class="chipbtn ${tab === k ? 'on' : ''}" onclick="ui.pTab='${k}';render()">${l} <b>${DB.parts.filter(f).length}</b></button>`).join('')}</div>
+   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${DB.parts.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(DB.parts.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;$('#plist').innerHTML=partsBody()">
     <label class="row small"><input type="checkbox" ${ui.pLow ? 'checked' : ''} onchange="ui.pLow=this.checked;$('#plist').innerHTML=partsBody()"> Low stock only</label></div><div id="plist">${partsBody()}</div>`;
 }
 function partsBody() {
   const q = ui.pq.trim().toLowerCase();
-  const list = DB.parts.filter(p => (!ui.pLow || num(p.qty) <= num(p.min)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
-  if (!list.length) return `<div class="card empty">${DB.parts.length ? 'No parts match.' : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
+  const inTab = (PTABS.find(x => x[0] === (ui.pTab || 'stock')) || PTABS[0])[2];
+  const list = DB.parts.filter(p => (q || inTab(p)) && (!ui.pLow || isLow(p)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
+  if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
   return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
-   ${list.map(p => { const lowp = num(p.qty) <= num(p.min); const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
+   ${list.map(p => { const lowp = isLow(p), gv = usedUp(p) && partGiven(p)[0]; const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}${gv ? `<div class="small">✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${gv.tid ? `<a href="#" onclick="editTicket('${gv.tid}');return false">${esc(gv.ref)}</a>` : `<a href="#" onclick="invModal(${js(gv.eid)});return false">${esc(gv.ref)}</a>`} · ${new Date(gv.t).toLocaleDateString()}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
    <td class="num">${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
    <td style="text-align:center;white-space:nowrap"><button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}</td>
    <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒 eBay</button></td></tr>`; }).join('')}</table></div>`;
