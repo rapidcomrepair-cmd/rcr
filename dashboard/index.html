@@ -432,7 +432,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-202610">
+<meta name="rcr-build" content="20261201-203755">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -440,7 +440,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796178337176">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796179021401">
 </head>
 <body>
 <div id="app">
@@ -3620,6 +3620,53 @@ function confirmUse(pid, eid) {
     ['✕ No, not this part', () => set(false)]]);
 }
 function partStats(p) { const u = partUses(p).length, f = partFits(p).length; return u || f ? `<a href="#" class="small" onclick="partModal('${p.id}');return false">👥 ${u ? plural(u, 'customer') + ' got one' : ''}${u && f ? ' · ' : ''}${f ? 'fits ' + plural(f, 'customer') : ''}</a>` : `<a href="#" class="small muted" onclick="partModal('${p.id}');return false">👥 customers</a>`; }
+/* ＋ Add a part (customer window): search Inventory (eBay / Amazon imports included), then pick which of the customer's jobs got it:
+   a ticket → the part goes on the ticket (partToTicket); an invoice → linked on the part (p.given), taking 1 from stock if any. */
+function pickPart(title, base, onPick) {
+  const ov = overlay(`<div class="ob pick"><div style="font-weight:700;margin:2px 4px 8px">${title}</div>
+    <input class="inp pkq" type="search" placeholder="Search parts: name, model, SKU, supplier…" autocomplete="off" enterkeyhint="search"><div class="pkl"></div>
+    <button class="sb" data-i="x" style="text-align:center">Cancel</button></div>`, 'sheet');
+  const inp = ov.querySelector('.pkq'), box = ov.querySelector('.pkl');
+  const hay = p => [p.name, p.sku, p.supplier, p.notes].join(' ').toLowerCase();
+  const label = p => { const g = usedUp(p) && partGiven(p)[0], b = partBought(p);
+    return `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(p.name)}">${esc(partWords(p.name).slice(0, 90))}</div>
+      <div class="small muted">${b ? fmtDs(b) + ' · ' : ''}${esc(p.supplier || '')}${num(p.cost) ? ' · ' + (p.costEst ? '≈' : '') + money(num(p.cost)) : ''} · ${num(p.qty) > 0 ? `<span class="up">${num(p.qty)} in stock</span>` : g ? `given to ${esc(g.name || '—')}` : p.used ? 'used — customer not known' : 'out of stock'}</div>`; };
+  const draw = () => {
+    const words = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const src = words.length ? DB.parts : base;
+    const list = src.filter(p => words.every(w => hay(p).includes(w))).slice(0, 40);
+    box.innerHTML = list.length ? list.map(p => `<button class="sb" data-p="${p.id}">${label(p)}</button>`).join('') : `<div class="muted small" style="padding:10px 6px">No part matches “${esc(inp.value)}”.</div>`;
+  };
+  inp.oninput = draw; draw();
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const b = box.querySelector('[data-p]'); if (b) b.click(); } if (e.key === 'Escape') ov.remove(); };
+  if (!TOUCH()) setTimeout(() => inp.focus(), 30);
+  ov.onclick = e => { const b = e.target.closest('[data-p],[data-i]'); if (e.target === ov || (b && b.dataset.i === 'x')) return ov.remove(); if (!b) return; ov.remove(); onPick(DB.parts.find(p => p.id === b.dataset.p)); };
+}
+function custAddPart(key) {
+  const c = customers().find(x => x.key === key); if (!c) return;
+  if (!DB.parts.length) return toast('Inventory is empty. Import your eBay / Amazon purchases first (Parts Orders).', 'err');
+  const devs = [...c.inv.map(devOfInv), ...c.tix.map(devName)].filter(Boolean);
+  const fits = p => devs.some(d => partFitsDev(p, d));
+  const base = DB.parts.filter(p => !usedUp(p)).sort((a, b) => fits(b) - fits(a) || (partBought(b) || '').localeCompare(partBought(a) || '')).slice(0, 40);
+  pickPart(`Which part did ${esc(c.name || c.phone || 'this customer')} get?`, base, p => custPartJob(key, p.id));
+}
+function custPartJob(key, pid) {
+  const c = customers().find(x => x.key === key), p = DB.parts.find(x => x.id === pid); if (!c || !p) return;
+  const tix = [...c.tix].sort((a, b) => b.no - a.no).slice(0, 15), invs = c.inv.filter(isRev).sort((a, b) => b.t - a.t).slice(0, 20);
+  if (!tix.length && !invs.length) return toast('This customer has no ticket or invoice to link it to yet.', 'err');
+  const fitT = t => partFitsDev(p, devName(t)), fitE = e => partFitsDev(p, devOfInv(e));
+  sheet(`"${esc(partWords(p.name).slice(0, 50))}" went to which job?`, [
+    ...tix.map(t => [`🛠️ Ticket #${t.no} · ${esc(new Date(t.created).toLocaleDateString())} · ${esc(devName(t))}${fitT(t) ? ' <span class="tag green">fits</span>' : ''}`, () => { partToTicket(pid, t.id); setTimeout(() => custModal(key), 350); }]),
+    ...invs.map(e => [`🧾 Invoice ${esc(e.invno || '—')} · ${esc(e.date)} · ${esc(String(e.job || '').slice(0, 40))}${fitE(e) ? ' <span class="tag green">fits</span>' : ''}`, () => partToInvoice(pid, e.id, key)])]);
+}
+function partToInvoice(pid, eid, key) {
+  const p = DB.parts.find(x => x.id === pid), e = INV.find(x => x.id === eid); if (!p || !e) return;
+  const take = num(p.qty) > 0;
+  p.given = { ...(p.given || {}), [eid]: { at: nowISO(), stock: take } }; if (p.notGiven) delete p.notGiven[eid]; if (take) p.qty = num(p.qty) - 1;
+  upsert('parts', p); PU = { key: '', m: {} }; PS = { key: '' };
+  custModal(key); render();
+  toast(`Linked to invoice ${e.invno || ''}${take ? ` — ${num(p.qty)} left in stock` : ''}.`, 'ok', [['Undo', () => { delete p.given[eid]; if (take) p.qty = num(p.qty) + 1; upsert('parts', p); PU = { key: '', m: {} }; PS = { key: '' }; custModal(key); render(); }]]);
+}
 function custParts(c) {         // the parts this customer got (tickets + invoice part lines) and parts in stock that fit their devices
   const rows = [];
   for (const t of c.tix) for (const x of t.parts || []) if (x.desc && isPartLine(x.desc)) rows.push({ t: Date.parse(t.pickedUp || t.created) || 0, d: x.desc, p: num(x.price), dev: devName(t), ref: `<a href="#" onclick="closeModal();editTicket('${t.id}');return false">#${t.no}</a>` });
@@ -3627,11 +3674,15 @@ function custParts(c) {         // the parts this customer got (tickets + invoic
   const tixInv = new Set(c.tix.filter(t => (t.parts || []).some(x => x.desc && isPartLine(x.desc))).map(t => String(t.invno || '')).filter(Boolean));
   for (const e of c.inv) if (isRev(e) && !tixInv.has(String(e.invno))) for (const l of e.lines) if (isPartLine(l.d)) rows.push({ t: e.t, d: l.d, p: l.p * l.q, dev: devOfInv(e), ref: `<a href="#" onclick="invModal(${js(e.id)});return false">Inv ${esc(e.invno || '—')}</a>` });
   rows.sort((a, b) => b.t - a.t);
+  // inventory parts you linked to one of their invoices (✓ confirmed, or ＋ Add a part below)
+  const ids = new Set(c.inv.map(e => e.id));
+  for (const p of DB.parts) for (const eid of Object.keys(p.given || {})) if (ids.has(eid)) { const e = c.inv.find(x => x.id === eid);
+    rows.push({ t: e.t, d: p.name, p: 0, dev: devOfInv(e), inv: true, pid: p.id, ref: `<a href="#" onclick="invModal(${js(e.id)});return false">Inv ${esc(e.invno || '—')}</a>` }); }
+  rows.sort((a, b) => b.t - a.t);
   const devs = [...c.inv.map(devOfInv), ...c.tix.map(devName)].filter(Boolean);
   const stock = DB.parts.filter(p => num(p.qty) > 0 && devs.some(d => partFitsDev(p, d)));
-  if (!rows.length && !stock.length) return '';
-  return `<div class="sec-h">🧩 Parts (${rows.length})</div>
-    ${rows.length ? `<div class="tablewrap"><table class="t">${rows.map(r => `<tr><td data-l="When">${new Date(r.t).toLocaleDateString()}<div class="muted small">${ago(r.t)}</div></td><td data-l="Part">${esc(r.d.replace(/^\s*parts?\s*[–—-]\s*/i, ''))}<div class="muted small">${esc(r.dev)}</div></td><td data-l="Ref">${r.ref}</td><td class="num">${r.p ? money(r.p) : ''}</td><td>${partWarr(r.t)}</td></tr>`).join('')}</table></div>` : ''}
+  return `<div class="sec-h" style="display:flex;align-items:center;gap:8px">🧩 Parts (${rows.length})<span class="grow"></span><button class="btn sm" onclick="custAddPart(${js(c.key)})" title="Pick a part from Inventory (eBay / Amazon purchases included) and say which job it went to">＋ Add a part</button></div>
+    ${rows.length ? `<div class="tablewrap"><table class="t">${rows.map(r => `<tr><td data-l="When">${new Date(r.t).toLocaleDateString()}<div class="muted small">${ago(r.t)}</div></td><td data-l="Part">${r.pid ? `<a href="#" onclick="partModal('${r.pid}');return false">${esc(partWords(r.d).slice(0, 90))}</a> <span class="tag blue" title="Linked from Inventory">📦 inventory</span>` : esc(r.d.replace(/^\s*parts?\s*[–—-]\s*/i, ''))}<div class="muted small">${esc(r.dev)}</div></td><td data-l="Ref">${r.ref}</td><td class="num">${r.p ? money(r.p) : ''}</td><td>${partWarr(r.t)}</td></tr>`).join('')}</table></div>` : ''}
     ${stock.length ? `<div class="small" style="margin-top:6px"><b>In stock that fits their device:</b> ${stock.map(p => `<a href="#" class="tag blue" onclick="partModal('${p.id}');return false">${esc(partWords(p.name).slice(0, 60))}</a>`).join(' ')}</div>` : ''}`;
 }
 /* ---- eBay (for buying parts): search links only; eBay has no Claude connector and its API needs a server ---- */
