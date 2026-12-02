@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-214024">
+<meta name="rcr-build" content="20261202-073948">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796182793202">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796218676275">
 </head>
 <body>
 <div id="app">
@@ -3744,7 +3744,9 @@ function partDeal(p, u) {
   const cost = num(p.cost);
   let charged = 0, lines = [], pick = -1;
   const fromInv = e => { lines = invPartLines(e); const g = (p.given || {})[e.id], kind = partKind(p.name);
-    const hit = g && g.line != null ? lines.find(x => x.i === +g.line) : lines.find(x => kind && partKind(x.l.d) === kind) || (lines.length === 1 && (!kind || !partKind(lines[0].l.d)) ? lines[0] : null);   // a line for another kind of part isn't this one
+    // a line naming the same model ("AMD Ryzen 5 5600X" ↔ "…Ryzen 5 5600X 6-core…", "3500X", "B550") wins, then the same kind of part, then the only part line
+    const toks = modelToks(p.name + ' ' + (p.sku || '')), byModel = toks.length ? lines.find(x => modelToks(x.l.d).some(t => toks.includes(t))) : null;
+    const hit = g && g.line != null ? lines.find(x => x.i === +g.line) : byModel || lines.find(x => kind && partKind(x.l.d) === kind) || (lines.length === 1 && (!kind || !partKind(lines[0].l.d)) ? lines[0] : null);   // a line for another kind of part isn't this one
     if (hit) { charged = hit.l.p * hit.l.q; pick = hit.i; } };
   if (u.tid) { const t = DB.tickets.find(x => x.id === u.tid); const x = t && (t.parts || []).find(y => y.invId === p.id || (y.order && DB.orders.some(o => o.id === y.order && o.invId === p.id))); // the ticket's invoice is what the customer actually paid: its part line wins; else the ticket's own line (e.g. no invoice yet)
     const e = t && (t.invId ? INV.find(y => y.id === t.invId) : t.invno ? INV.find(y => String(y.invno) === String(t.invno)) : null);
