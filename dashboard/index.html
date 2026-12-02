@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261202-074919">
+<meta name="rcr-build" content="20261202-075708">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796219315437">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796219748931">
 </head>
 <body>
 <div id="app">
@@ -2008,19 +2008,41 @@ async function leadImport(input) {
 function vCustomers() {
   const cs = customers();
   return `<div class="toolbar"><input type="search" placeholder="Search name, phone, email, device…" value="${esc(ui.cq)}" oninput="ui.cq=this.value;ui.cLimit=100;ui.cLimitP=0;$('#clist').innerHTML=custBody()">
-    <select onchange="ui.cSort=this.value;$('#clist').innerHTML=custBody()">${[['last', 'Most recent visit'], ['spent', 'Total spent'], ['visits', 'Most visits'], ['name', 'Name A–Z'], ['unpaid', 'Owes money']].map(([v, l]) => `<option value="${v}" ${ui.cSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select onchange="ui.cSort=this.value;$('#clist').innerHTML=custBody()">${[['last', 'Most recent visit'], ['spent', 'Total spent'], ['visits', 'Most visits'], ['name', 'Name A–Z'], ['unpaid', 'Owes money'], ['todo', 'Parts to assign']].map(([v, l]) => `<option value="${v}" ${ui.cSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span class="muted">${cs.length} customers · ${cs.filter(c => c.visits > 1).length} repeat</span>${contBtn()}</div><div id="clist">${custBody()}</div>`;
+}
+// Per customer: the cost of parts linked to their jobs, and how many part lines on their invoices have no part linked yet.
+let CPI = { key: '' };
+function custPartInfo() {
+  const k = INV.length + '|' + DB.savedAt; if (CPI.key === k) return CPI.m;
+  const m = {}, byInv = {}, byTix = {}, invOfTix = {}, linked = {};
+  for (const c of customers()) { c.inv.forEach(e => byInv[e.id] = c.key); c.tix.forEach(t => { byTix[t.id] = c.key; if (t.invId) invOfTix[t.id] = t.invId; }); }
+  const add = (key, cost, eid) => { if (!key) return; const o = m[key] = m[key] || { cost: 0, n: 0, todo: 0 }; o.cost += cost; o.n++; if (eid) linked[eid] = (linked[eid] || 0) + 1; };
+  const S = sureSets(); let first = '';
+  for (const p of DB.parts) {                     // only the sure links (no invoice scan): ✓ / ＋ Add a part invoices, and tickets
+    const b = partBought(p); if (b && (!first || b < first)) first = b;
+    for (const eid of Object.keys(p.given || {})) add(byInv[eid], num(p.cost), eid);
+    for (const tid of S.tix.get(p.id) || []) add(byTix[tid], num(p.cost), invOfTix[tid]);
+  }
+  // part lines still to assign: only on invoices from your first recorded parts purchase on (the purchase files start Jan 2026)
+  const since = first ? Date.parse(first + 'T00:00') - 7 * 864e5 : 0;
+  for (const e of INV) { if (!isRev(e) || e.t < since) continue; const key = byInv[e.id]; if (!key) continue;
+    const need = invPartLines(e).length - (linked[e.id] || 0);
+    if (need > 0) { const o = m[key] = m[key] || { cost: 0, n: 0, todo: 0 }; o.todo += need; } }
+  CPI = { key: k, m }; return m;
 }
 function custBody() {
   const q = ui.cq.trim().toLowerCase(), qd = digits(q);
   let list = customers().filter(c => !q || c.name.toLowerCase().includes(q) || (qd.length >= 3 && digits(c.phone).includes(qd)) || c.email.toLowerCase().includes(q) || c.inv.some(e => (e.job + ' ' + e.model).toLowerCase().includes(q)) || c.tix.some(t => devName(t).toLowerCase().includes(q)));
   if (ui.cSort === 'unpaid') list = list.filter(c => c.unpaid > 0);
-  const sorters = { last: (a, b) => b.last - a.last, spent: (a, b) => b.spent - a.spent, visits: (a, b) => b.visits - a.visits || b.last - a.last, name: (a, b) => a.name.localeCompare(b.name), unpaid: (a, b) => b.unpaid - a.unpaid };
+  const PI = custPartInfo(), pi = c => PI[c.key] || { cost: 0, n: 0, todo: 0 };
+  if (ui.cSort === 'todo') list = list.filter(c => pi(c).todo > 0);
+  const sorters = { todo: (a, b) => b.last - a.last, last: (a, b) => b.last - a.last, spent: (a, b) => b.spent - a.spent, visits: (a, b) => b.visits - a.visits || b.last - a.last, name: (a, b) => a.name.localeCompare(b.name), unpaid: (a, b) => b.unpaid - a.unpaid };
   list.sort(sorters[ui.cSort]);
   if (!list.length) return `<div class="card empty">${customers().length ? 'No customers match.' : 'Customers appear here from your invoices and tickets.'}</div>`;
   const lim = PHONE_W.matches ? (ui.cLimitP || 30) : ui.cLimit;          // a phone shows 30 at a time
-  return `<div class="tablewrap"><table class="t"><tr><th>Customer</th><th>Phone</th><th class="num">Visits</th><th class="num">Total spent</th><th>Last visit</th><th>Last job</th><th></th></tr>
-   ${list.slice(0, lim).map(c => `<tr class="click" onclick="custModal(${js(c.key)})"><td style="white-space:nowrap">${nameCell(c)}</td><td style="white-space:nowrap">${esc(c.phone)}</td><td class="num" data-l="${c.visits === 1 ? 'visit' : 'visits'}">${c.visits}</td><td class="num ${c.spent ? '' : 'zero'}" data-l="spent">${money0(c.spent)}</td>
+  return `<div class="tablewrap"><table class="t"><tr><th>Customer</th><th>Phone</th><th class="num">Visits</th><th class="num">Total spent</th><th class="num" title="What the parts you linked to their jobs cost you">Part cost</th><th>Last visit</th><th>Last job</th><th></th></tr>
+   ${list.slice(0, lim).map(c => `<tr class="click" onclick="custModal(${js(c.key)})"><td style="white-space:nowrap">${nameCell(c)}</td><td style="white-space:nowrap">${esc(c.phone)}</td><td class="num" data-l="${c.visits === 1 ? 'visit' : 'visits'}">${c.visits}</td><td class="num ${c.spent ? '' : 'zero'}" data-l="spent">${money0(c.spent)}</td><td class="num ${pi(c).cost || pi(c).todo ? '' : 'zero'}" data-l="part cost">${pi(c).cost ? money0(pi(c).cost) : ''}${pi(c).todo ? `<div><span class="tag amber" title="Part lines on their invoices with no part linked yet">${pi(c).todo} to assign</span></div>` : ''}</td>
    <td data-l="last visit">${c.last ? new Date(c.last).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}</td><td class="small">${esc(c.inv[0]?.job || (c.tix[0] ? devName(c.tix[0]) : ''))}</td>
    <td>${warranty(c)} ${c.unpaid ? `<span class="tag red">Owes ${money0(c.unpaid)}</span>` : ''} ${c.tix.some(t => OPEN.includes(t.status)) ? '<span class="tag blue">Open ticket</span>' : ''}</td></tr>`).join('')}</table></div>
    ${list.length > lim ? `<p><button class="btn" onclick="${PHONE_W.matches ? 'ui.cLimitP=' + (lim + 30) : 'ui.cLimit+=200'};$('#clist').innerHTML=custBody()">Show more (${list.length - lim} left)</button></p>` : ''}`;
