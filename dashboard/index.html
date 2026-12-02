@@ -427,7 +427,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-191001">
+<meta name="rcr-build" content="20261201-202227">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -435,7 +435,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796173444069">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796178061017">
 </head>
 <body>
 <div id="app">
@@ -3415,9 +3415,20 @@ function partBought(p) {
   return DB.orders.filter(o => o.status !== 'cancelled' && (o.invId === p.id || String(o.part || '').trim().toLowerCase() === nm)).map(o => o.ordered || '').filter(Boolean).sort().pop() || '';
 }
 const partGiven = p => partUses(p).filter(u => u.sure);
-const usedUp = p => num(p.qty) <= 0 && partGiven(p).length > 0;
+// "Did a customer surely get this part?" without the invoice scan: confirmed by hand, on a ticket, or ordered for a ticket.
+let PS = { key: '' };
+function sureSets() {
+  const k = DB.savedAt + '|' + DB.tickets.length + '|' + DB.orders.length;
+  if (PS.key !== k) { const ids = new Set(), names = new Set();
+    DB.tickets.forEach(t => (t.parts || []).forEach(x => x.invId && ids.add(x.invId)));
+    DB.orders.forEach(o => { if (o.ticketId) { if (o.invId) ids.add(o.invId); names.add(String(o.part || '').toLowerCase()); } });
+    PS = { key: k, ids, names }; }
+  return PS;
+}
+const partSure = p => (p.given && Object.keys(p.given).length > 0) || sureSets().ids.has(p.id) || sureSets().names.has(String(p.name || '').toLowerCase());
+const usedUp = p => num(p.qty) <= 0 && partSure(p);
 const usedUnknown = p => num(p.qty) <= 0 && p.used && !usedUp(p);          // a past purchase marked used, customer not known yet
-const isLow = p => num(p.qty) <= num(p.min) && !usedUp(p) && !p.used;
+const isLow = p => num(p.qty) <= num(p.min) && !p.used && !usedUp(p);
 // Inventory order (remembered on this device): newest purchase first by default.
 const byBought = (a, b) => (partBought(a) || '').localeCompare(partBought(b) || '');
 const PSORT = { newest: ['Newest purchase first', (a, b) => byBought(b, a) || a.name.localeCompare(b.name)], oldest: ['Oldest purchase first', (a, b) => (!partBought(a)) - (!partBought(b)) || byBought(a, b) || a.name.localeCompare(b.name)],
@@ -3430,8 +3441,8 @@ function vInventory() {
   const cats = [...new Set(ps.map(p => p.cat).filter(Boolean))].sort();
   return `<div class="grid kpis">${kpi('Items in stock', ps.length, (DB.parts.length - ps.length) + ' more used up or out', '')}${kpi('Units in stock', sum(ps, p => Math.max(0, num(p.qty))), '', '')}
     ${kpi('Stock value (cost)', money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.cost))), 'retail ' + money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.price))), '')}${kpi('Low / out of stock', low.length, low.length ? 'click to show' : 'all stocked', "ui.pLow=!ui.pLow;ui.pTab='all';render()", low.length ? 'alert' : 'good')}</div>
-   <div class="dstrip chips-row">${PTABS.map(([k, l, f]) => `<button class="chipbtn ${tab === k ? 'on' : ''}" onclick="ui.pTab='${k}';render()">${l} <b>${DB.parts.filter(f).length}</b></button>`).join('')}</div>
-   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${DB.parts.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(DB.parts.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;$('#plist').innerHTML=partsBody()">
+   <div class="dstrip chips-row">${PTABS.map(([k, l, f]) => `<button class="chipbtn ${tab === k ? 'on' : ''}" onclick="ui.pTab='${k}';ui.pLim=0;render()">${l} <b>${DB.parts.filter(f).length}</b></button>`).join('')}</div>
+   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${DB.parts.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(DB.parts.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;ui.pLim=0;$('#plist').innerHTML=partsBody()">
     <select class="inp" style="width:auto" title="Sort the parts" onchange="setPSort(this.value)">${Object.entries(PSORT).map(([k, [l]]) => `<option value="${k}" ${pSort() === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label class="row small"><input type="checkbox" ${ui.pLow ? 'checked' : ''} onchange="ui.pLow=this.checked;$('#plist').innerHTML=partsBody()"> Low stock only</label></div><div id="plist">${partsBody()}</div>`;
 }
@@ -3439,13 +3450,14 @@ function partsBody() {
   const q = ui.pq.trim().toLowerCase();
   const inTab = (PTABS.find(x => x[0] === (ui.pTab || 'stock')) || PTABS[0])[2];
   const list = DB.parts.filter(p => (q || inTab(p)) && (!ui.pLow || isLow(p)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort(PSORT[pSort()][1]);
+  const total = list.length, lim = ui.pLim || 60; list.splice(lim);
   if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'used' ? 'No used parts waiting for a customer. Past purchases you import as "Used already" land here until you say who got them.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
   return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
    ${list.map(p => { const lowp = isLow(p), gv = usedUp(p) && partGiven(p)[0]; const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}${usedUnknown(p) ? (lk => lk ? `<div class="small">🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} · ${esc(lk.dev)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it this one?</button></div>` : `<div class="small muted">Used — customer not known. <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a></div>`)(partUses(p).find(u => !u.sure)) : ''}${gv ? `<div class="small">✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${gv.tid ? `<a href="#" onclick="editTicket('${gv.tid}');return false">${esc(gv.ref)}</a>` : `<a href="#" onclick="invModal(${js(gv.eid)});return false">${esc(gv.ref)}</a>`} · ${new Date(gv.t).toLocaleDateString()}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
    <td class="small" style="white-space:nowrap">${(b => b ? `${fmtDs(b)}<div class="muted">${ago(Date.parse(b + 'T12:00'))}</div>` : '')(partBought(p))}</td>
-   <td class="num">${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
+   <td class="num">${p.costEst ? '<span title="Estimated: an Amazon order total split evenly over its items">≈ </span>' : ''}${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
    <td style="text-align:center;white-space:nowrap"><button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}</td>
-   <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒 eBay</button></td></tr>`; }).join('')}</table></div>`;
+   <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒 eBay</button></td></tr>`; }).join('')}</table></div>${total > lim ? `<div class="row" style="justify-content:center;margin:10px"><button class="btn" onclick="ui.pLim=${lim + 60};$('#plist').innerHTML=partsBody()">Show ${Math.min(60, total - lim)} more (${total - lim} not shown)</button></div>` : ''}`;
 }
 function fillPrices() {
   const list = DB.parts.filter(p => !num(p.price) && partCharge(p.cost)); if (!list.length) return;
@@ -3640,7 +3652,7 @@ function vOrders() {
   const openO = DB.orders.filter(o => !['received', 'cancelled'].includes(o.status));
   return `<div class="grid kpis">${kpi('Open orders', openO.length, money0(sum(openO, o => num(o.cost) * (num(o.qty) || 1))) + ' on order', '')}${kpi('Late', openO.filter(o => o.eta && o.eta < today()).length, 'past ETA', '', openO.some(o => o.eta && o.eta < today()) ? 'alert' : '')}
     ${kpi('Arriving today', openO.filter(o => o.eta === today()).length, '', '')}${kpi('Tickets waiting on parts', DB.tickets.filter(t => t.status === 'parts').length, '', "ui.tMode='list';ui.tFilter='parts';go('tickets')")}</div>
-   <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="GM.view='gmail';gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending(GM.list).length ? ` <span class="tag blue">${gmPending(GM.list).length} new</span>` : ''}</button>` : ''}<button class="btn desk-only" title="Uses the eBay → RCR button in Chrome" onclick="GM.view='ebay';gmPending().length ? gmailList() : ebayGet()">🛒 Get eBay purchases${gmPending(EB.list).length ? ` <span class="tag blue">${gmPending(EB.list).length} new</span>` : ''}</button><button class="btn" onclick="editOrder()">+ New order</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
+   <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="GM.view='gmail';gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending(GM.list).length ? ` <span class="tag blue">${gmPending(GM.list).length} new</span>` : ''}</button>` : ''}<button class="btn desk-only" title="Uses the eBay → RCR button in Chrome" onclick="GM.view='ebay';gmPending().length ? gmailList() : ebayGet()">🛒 Get eBay purchases${gmPending(EB.list).length ? ` <span class="tag blue">${gmPending(EB.list).length} new</span>` : ''}</button><button class="btn" onclick="editOrder()">+ New order</button><button class="btn" title="Past Amazon purchases from an order-history spreadsheet" onclick="amzFileStart()">📄 Amazon order file</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
    ${list.length ? `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Supplier</th><th>For</th><th>Ordered</th><th>ETA</th><th>Tracking</th><th class="num">Cost</th><th>Status</th><th></th></tr>
    ${list.map(o => `<tr><td><b>${esc(o.part)}</b>${num(o.qty) > 1 ? ` ×${num(o.qty)}` : ''}${o.notes ? `<div class="muted small">${esc(o.notes)}</div>` : ''}</td><td>${o.url ? `<a target="_blank" href="${esc(o.url)}">${esc(o.supplier || 'link')}</a>` : isEbay(o.supplier) ? `<a target="_blank" href="${EBAY_ORDERS}" title="Opens your eBay purchase history">${esc(o.supplier)} ↗</a>` : esc(o.supplier || '')}${o.orderNo ?`<div class="muted small">Order ${esc(o.orderNo)}</div>` : ''}</td>
     <td class="small">${o.ticketId ? `<a href="#" onclick="editTicket('${o.ticketId}');return false">${ticketRef(o.ticketId)}</a>` : o.addToStock ? 'Stock' : (g => g ? `<span class="muted">Maybe #${g.no} ${esc(g.name || '')}?</span>` : '')(guessTicket(o.part))} <button class="btn sm" title="Which ticket is this part for (or stock)?" onclick="assignOrder('${o.id}')">${o.ticketId || o.addToStock ? '✎' : '🔗 Assign'}</button></td><td class="small">${fmtDs(o.ordered)}</td>
@@ -4107,6 +4119,96 @@ function amzItems(P, lines) {
   if (!titles.length) return;
   P.items = titles.slice(0, 12).map(t => ({ title: t.slice(0, 200), qty: 1, cost: titles.length === 1 && P.total ? String(num(P.total) - num(P.tax) - num(P.ship)) : '' }));
   if (titles.length > 1) P.noPrices = true;
+}
+/* ---- 📥 Amazon order file (an order-history export: one row per order with "order id, order url, items, to, date, total,
+   shipping, shipping_refund, gift, tax, refund, payments"). The Amazon account is shared with family, so each order is sorted:
+   shipped to someone else → hidden; returned (refund ≥ 95%) or no charge → unticked; not a computer part → unticked; the rest
+   pre-ticked. Ticked orders go in as past parts already used (Inventory at 0 with date + cost) and received Parts Orders.
+   The file has no per-item prices: a several-item order's total is split evenly (marked ≈). ---- */
+const AMZ_FILE = 'Invoice/2026 Bank Statements/RCR Amazon Transactions.csv';
+const AMZ_PART = /\b(laptop|notebook|macbook|imac|chromebook|thinkpad|elitebook|probook|inspiron|latitude|xps|alienware|pavilion|envy|ideapad|vivobook|zenbook|desktop|pc|computer|motherboard|mainboard|logic ?board|cpu|processor|ryzen|intel core|core i[3579]|gpu|graphics card|geforce|rtx|gtx|radeon|ssd|nvme|m\.2|hdd|hard drive|sata|ddr[2345]|so-?dimm|udimm|ram|memory|lcd|oled|screen|display|digitizer|touch ?screen|keyboard|palm ?rest|touch ?pad|trackpad|battery|batteries|charger|ac adapter|power (supply|adapter|jack|cord)|psu|dc jack|dc in|charging port|hinges?|fans?|cooler|cooling|aio|heat ?sink|thermal|cmos|cable|usb|hdmi|displayport|ethernet|router|switch|wi-?fi|access point|network|adapter|dock|docking|enclosure|atx|pcie|bios|windows 1[01]|monitor|mouse|webcam|printer|toner|ink|screwdriver|ifixit|anti-?static|solder(ing)?|flux|spudger|isopropyl|compressed air|bezel|back cover|bottom case|speaker|io board|daughter ?board|antenna|ribbon|flex)\b/i;
+let AF = null;      // { file, orders: [...], show: {...} }
+async function amzFileStart() {
+  document.body.classList.remove('navopen');
+  let found = '';
+  try { if (folder && folderOK) { const parts = AMZ_FILE.split('/'), name = parts.pop(); const d = await getDir(folder, parts.join('/'), false); const t = await readText(d, name); if (t) { AF = amzFileParse(t.replace(/^﻿/, ''), name); found = name; } } } catch (e) { }
+  if (found) return amzFileReview();
+  modal('📥 Import Amazon order file', `<p>Reads an Amazon order-history spreadsheet (CSV) and adds your past parts purchases. You tick which orders are the shop's before anything is saved.</p>
+    <p class="small muted">Put the file in <b>RCR › ${esc(AMZ_FILE.split('/').slice(0, -1).join(' › '))}</b> named <b>${esc(AMZ_FILE.split('/').pop())}</b> and it's picked up by itself, or choose it here.</p>
+    <label class="btn pri">📄 Choose Amazon CSV file<input type="file" accept=".csv,text/csv" hidden onchange="amzFileFile(this)"></label>`, `<button class="btn" onclick="closeModal()">Close</button>`);
+}
+async function amzFileFile(input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  try { AF = amzFileParse((await file.text()).replace(/^﻿/, ''), file.name); } catch (e) { return toast(e.message, 'err'); }
+  amzFileReview();
+}
+function amzFileParse(text, file) {
+  const rows = parseCSV(text); if (rows.length < 2) throw new Error('That file has no rows.');
+  const H = rows[0].map(h => String(h).trim().toLowerCase()), col = rx => H.findIndex(h => rx.test(h));
+  const c = { no: col(/^order ?id$/), url: col(/^order ?url$/), items: col(/^items?$/), to: col(/^(to|ship(ped)? ?to|recipient)$/), date: col(/^(date|order ?date)$/), total: col(/^total$/), ship: col(/^shipping$/), tax: col(/^tax$/), refund: col(/^refund$/), pay: col(/^payments?$/) };
+  if (c.no < 0 || c.items < 0 || c.date < 0) throw new Error("That doesn't look like an Amazon order file (it needs order id, items and date columns).");
+  const me = amzMe(rows.slice(1).map(r => String(r[c.to] || '').trim()));
+  const have = new Set(DB.orders.map(o => o.orderNo).filter(Boolean));
+  const orders = rows.slice(1).filter(r => r.length > 3 && r[c.no]).map(r => {
+    const g = k => c[k] >= 0 ? String(r[c[k]] || '').trim() : '';
+    // items are joined with "; " but a title can hold "; " too ("…SSD; Interface: SATA 3."): a short piece belongs to the item before it
+    const items = g('items').split(/;\s*/).map(x => x.trim()).filter(Boolean).reduce((a, x) => (a.length && x.length <= 30 ? a[a.length - 1] += '; ' + x : a.push(x), a), []);
+    const total = num(g('total')), refund = num(g('refund')), to = g('to');
+    const o = { no: g('no'), url: g('url'), date: g('date').slice(0, 10), to, total, ship: num(g('ship')), tax: num(g('tax')), refund, card: g('pay').replace(/:.*$/s, '').trim(), items };
+    o.part = items.some(t => AMZ_PART.test(t));
+    o.why = have.has(o.no) ? 'have' : to && me && to !== me ? 'other' : !total ? 'nocharge' : refund && refund >= total * 0.95 ? 'returned' : !o.part ? 'notpart' : daysSince(o.date) <= 14 ? 'recent' : 'shop';
+    o.on = o.why === 'shop';
+    return o;
+  }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return { file, me, orders, show: { shop: true, notpart: false, returned: false, nocharge: false, recent: true, other: false, have: false } };
+}
+// the account owner = the name most orders were shipped to (the others are family)
+function amzMe(names) { const m = {}; names.filter(Boolean).forEach(n => m[n] = (m[n] || 0) + 1); return (Object.entries(m).sort((a, b) => b[1] - a[1])[0] || [''])[0]; }
+const AF_GROUPS = [['shop', '🧩 Computer parts', 'pre-ticked'], ['recent', '🕒 Last 2 weeks', 'probably still coming in through Gmail or the add-on — tick if you want them now'], ['notpart', '🏠 Doesn\'t look like a part', 'unticked'],
+  ['returned', '↩ Returned / refunded', 'unticked'], ['nocharge', '∅ No charge (cancelled or a replacement)', 'unticked'], ['other', '👪 Shipped to someone else', 'hidden — family orders'], ['have', '✓ Already in Parts Orders', 'skipped']];
+const afTitle = t => { const a = String(t).split(' | ')[0].trim(); return (a.length >= 20 ? a : String(t)).slice(0, 160); };
+function amzFileReview() {
+  const A = AF; if (!A) return;
+  const cnt = k => A.orders.filter(o => o.why === k).length;
+  const on = A.orders.filter(o => o.on), items = sum(on, o => o.items.length);
+  modal(`📥 Amazon order file — ${plural(A.orders.length, 'order')}`, `<p class="small muted" style="margin-top:0">${esc(A.file)} · ${A.me ? `orders shipped to <b>${esc(A.me)}</b>; ` : ''}tick the shop's orders. Each ticked item goes into <b>Inventory at 0</b> (already used) with its date and cost, and into Parts Orders as received. Nothing is added to stock.</p>
+    <div class="dstrip chips-row">${AF_GROUPS.filter(([k]) => cnt(k)).map(([k, l]) => `<button class="chipbtn ${A.show[k] ? 'on' : ''}" onclick="AF.show['${k}']=!AF.show['${k}'];amzFileReview()">${l} <b>${cnt(k)}</b></button>`).join('')}</div>
+    <div id="aflist">${AF_GROUPS.filter(([k]) => A.show[k] && cnt(k)).map(([k, l, note]) => { const L = A.orders.filter(o => o.why === k);
+      return `<div class="sec-h" style="display:flex;gap:8px;align-items:center">${l} (${L.length}) <span class="small muted" style="font-weight:400">${esc(note)}</span>${k !== 'have' ? `<span class="grow"></span><button class="btn sm" onclick="amzFileAll('${k}',true)">All</button><button class="btn sm" onclick="amzFileAll('${k}',false)">None</button>` : ''}</div>
+        ${L.map(o => { const i = A.orders.indexOf(o); return `<label class="impit" style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" ${o.on ? 'checked' : ''} ${k === 'have' ? 'disabled' : ''} onchange="AF.orders[${i}].on=this.checked;amzFileTot()" style="margin-top:3px">
+          <div class="grow"><div class="small"><b>${esc(fmtDs(o.date))}</b> · ${o.total ? money(o.total) : 'no charge'}${o.refund ? ` · <span class="down">refund ${money(o.refund)}</span>` : ''} · ${esc(o.to || '—')}${o.card ? ' · ' + esc(o.card) : ''}</div>
+          ${o.items.map(t => `<div class="small" style="margin-left:8px">• ${esc(afTitle(t))}</div>`).join('')}${o.items.length > 1 ? `<div class="small muted" style="margin-left:8px">${o.items.length} items: the file has no price per item, so the total is split evenly (≈)</div>` : ''}</div></label>`; }).join('')}`; }).join('') || '<div class="muted small">Nothing in the groups shown. Tap a group above to show it.</div>'}</div>`,
+    `<span class="small" id="aftot"></span><span class="grow"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="amzFileSave()">Import</button>`, true);
+  amzFileTot();
+}
+function amzFileAll(k, v) { AF.orders.filter(o => o.why === k).forEach(o => o.on = v); amzFileReview(); }
+function amzFileTot() {
+  const on = AF.orders.filter(o => o.on), items = sum(on, o => o.items.length);
+  const el = $('#aftot'); if (el) el.textContent = `${plural(on.length, 'order')} · ${plural(items, 'item')} · ${money(sum(on, o => o.total - (o.refund || 0)))}`;
+  const b = $('.mbox footer .btn.pri'); if (b) b.textContent = on.length ? `Import ${plural(items, 'part')} as used` : 'Import';
+}
+function amzFileSave() {
+  const on = AF.orders.filter(o => o.on && o.why !== 'have'); if (!on.length) return toast('Tick at least one order.', 'err');
+  const items = sum(on, o => o.items.length);
+  if (!confirm(`Import ${plural(items, 'part')} from ${plural(on.length, 'Amazon order')} as parts you've already used?\n\nThey go into Inventory at 0 (with date and cost) and into Parts Orders as received. Nothing goes into stock.`)) return;
+  let n = 0;
+  for (const o of on) {
+    const paid = Math.max(0, o.total - (o.refund || 0)), each = o.items.length ? paid / o.items.length : 0, est = o.items.length > 1;
+    for (const t of o.items) {
+      const name = afTitle(t);
+      let p = DB.parts.find(x => x.name.toLowerCase() === name.toLowerCase());
+      if (!p) p = { id: uid(), name, qty: 0, min: 0, cost: each ? each.toFixed(2) : '', supplier: 'Amazon', url: o.url || '' };
+      p.used = true; p.min = 0; if (est && !p.costEst) p.costEst = true; if (o.date && (!p.bought || o.date > p.bought)) p.bought = o.date;
+      if (est) p.notes = p.notes || `Cost ≈ (Amazon order of ${o.items.length} items, total split evenly${o.refund ? `; ${money(o.refund)} of it was refunded, maybe one item returned — check` : ''})`;
+      upsert('parts', p);
+      upsert('orders', { id: uid(), part: name, supplier: 'Amazon', orderNo: o.no, qty: 1, cost: each ? each.toFixed(2) : '', ordered: o.date, status: 'received', receivedOn: o.date, url: o.url || '', ticketId: '', addToStock: false, invId: p.id,
+        notes: `Imported from the Amazon order file${est ? ' (cost ≈: order total split over ' + o.items.length + ' items)' : ''}${o.refund ? ' · partly refunded ' + money(o.refund) : ''}` });
+      n++;
+    }
+    o.why = 'have'; o.on = false;
+  }
+  closeModal(true); render();
+  toast(`Imported ${plural(n, 'past part')} from ${plural(on.length, 'Amazon order')}.`, 'ok', [['See them', () => { ui.pTab = 'used'; go('inventory'); }]]);
 }
 function ebayGet() {          // 🛒 Get eBay purchases: open the purchases page (the add-on does the rest), or explain the one-time setup
   if (ebayExt()) { window.open(EBAY_ORDERS, '_blank'); return toast('On the eBay page, click the RCR button in Chrome\'s toolbar (top right) to send the purchases here.'); }
