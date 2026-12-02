@@ -424,7 +424,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261130-080851">
+<meta name="rcr-build" content="20261201-180455">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +432,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796047677213">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796169872427">
 </head>
 <body>
 <div id="app">
@@ -534,14 +534,16 @@ const DEF = {
   shopPhone: '(682) 308-6824', shopEmail: 'rapidcomrepair@gmail.com', shopWeb: 'rapidcomrepair.com', shopAddr: ADDRS[0],
   reviewLink: '', goal: 0, ledgerPath: 'Ledger/2026_RCR_Ledger Rebuilt.xlsx', priceSheet: 'RCR Pricing Sheet.xlsx',
   shopAddrText: '9800 Hillwood Pkwy, Suite 140, Fort Worth, TX 76177',
-  msgInvite: '{hello}, would you like to bring in your {device} to {shopAddr} for an inspection/diagnosis?',
-  msgInviteVisit: '{hello}, this is Rapid Computer Repair about your {device}. When would be a good time for us to come out and take a look?',
+  myName: 'John',
+  msgInvite: '{hello}, {intro}. Would you like to bring in your {device} to {shopAddr} for an inspection/diagnosis?',
+  msgInviteVisit: '{hello}, {intro} about your {device}. When would be a good time for us to come out and take a look?',
   msgQuote: 'Hi {first}, here is your quote from Rapid Computer Repair{forDevice}:\n{lines}\nTotal: {total}{depositLine}\n{benchLine}Reply or call {shopPhone} to get it booked in. Thanks!',
   terms: '• The estimate may change once the device is opened. We will contact you for approval before doing any work beyond the approved amount.\n' +
          '• Please back up your data. Rapid Computer Repair is not responsible for loss of data, software or settings.\n' +
          '• We are not responsible for pre-existing damage or for problems not listed on this ticket.\n' +
          '• Devices not picked up within 30 days of our ready-for-pickup notice may be charged a storage fee.\n' +
          '• Bring this ticket (or photo ID) when picking up your device.',
+  msgPartOffer: 'Hi {first}, this is Rapid Computer Repair. We have a new {kind} in stock that fits your {device}{priceLine}. If yours is giving you any trouble, reply or call {shopPhone} and we can swap it for you. Thanks!',
   msgLead: 'Hi {first}, this is Rapid Computer Repair. You reached out through our website about a computer repair — are you still needing help? We can take a look today. Call or text {shopPhone}. Thanks!',
   msgReceived: 'Hi {first}, this is Rapid Computer Repair. We have your {device} — ticket #{no}.{estimateLine} We\'ll text you as soon as we know more. Questions? Call {shopPhone}.',
   msgFinal: 'Hi {first}, this is Rapid Computer Repair. Your {device} (ticket #{no}) has been ready for pickup since {readyDate} ({readyDays} days). Please pick it up or call {shopPhone} to make arrangements — storage fees may apply per our repair terms. Thank you!',
@@ -629,7 +631,7 @@ function commit() { DB.savedAt = nowISO(); persistLocal(); pending = true; setSy
 function upsert(coll, rec) { rec.upd = nowISO(); if (coll === 'leads') leadsDirty = true; const a = DB[coll], i = a.findIndex(x => x.id === rec.id); if (i < 0) a.push(rec); else a[i] = rec; commit(); }
 function removeRec(coll, id) { DB[coll] = DB[coll].filter(x => x.id !== id); DB.deleted[id] = nowISO(); commit(); }
 // Old built-in texts that were later reworded: a device still holding the old default (never edited by hand) gets the new one.
-const OLD_MSGS = { msgReview: ['Hi {first}, thank you for choosing Rapid Computer Repair! If you have a minute, a Google review would really help our small business: {review}'] };
+const OLD_MSGS = { msgInvite: ['{hello}, would you like to bring in your {device} to {shopAddr} for an inspection/diagnosis?'], msgInviteVisit: ['{hello}, this is Rapid Computer Repair about your {device}. When would be a good time for us to come out and take a look?'], msgReview: ['Hi {first}, thank you for choosing Rapid Computer Repair! If you have a minute, a Google review would really help our small business: {review}'] };
 function upgradeMsgs() { const p = {}; for (const [k, olds] of Object.entries(OLD_MSGS)) if (olds.includes(DB.settings[k])) p[k] = DEF[k]; if (Object.keys(p).length) saveSettings(p); }
 function saveSettings(patch) { if (patch.shopPhone) patch.shopPhone = fmtPhone(patch.shopPhone); Object.assign(DB.settings, patch); DB.settingsUpd = nowISO(); commit(); }
 
@@ -1982,6 +1984,7 @@ function custModal(key) {
      <input class="inp" style="max-width:340px" value="${esc(c.name)}" placeholder="Customer name" onchange="setCustName(${js(key)},this.value);$('.mbox > header h3').textContent=this.value.trim()||${js(c.phone)};if($('#clist'))$('#clist').innerHTML=custBody()"></label>
    <label class="fl">Customer notes (preferences, gate code, how they like to be contacted…)<textarea class="inp" rows="2" onchange="saveCustNote(${js(key)},this.value)">${esc(note)}</textarea></label>
    ${c.tix.length ? `<div class="sec-h">Repair tickets</div><div class="tablewrap"><table class="t">${c.tix.sort((a, b) => b.no - a.no).map(t => `<tr class="click" onclick="closeModal();editTicket('${t.id}')"><td>#${t.no}</td><td>${new Date(t.created).toLocaleDateString()}</td><td>${esc(devName(t))}</td><td class="small">${esc((t.issue || '').slice(0, 90))}</td><td>${badge(t.status)}</td></tr>`).join('')}</table></div>` : ''}
+   ${custParts(c)}
    <div class="sec-h">Invoices (${c.inv.length})</div>
    ${c.inv.length ? c.inv.map(e => `<details class="inv card" style="padding:8px 12px;margin-bottom:6px"><summary><b>${esc(e.invno || '—')}</b> · ${esc(e.date)} · ${esc(e.job)} · <b>${money(e.total)}</b> ${invStatus(e)} ${e.status === 'unpaid' ? payBtn(e) : ''}</summary>${invDetail(e)}</details>`).join('') : '<div class="muted">No invoices in the log.</div>'}`;
   modal(esc(c.name || c.phone), body, `<button class="btn pri" onclick="closeModal();editTicket(null,{name:${js(c.name)},phone:${js(c.phone)},email:${js(c.email)},addr:${js(c.addr)}})">+ New ticket for ${esc(first(c.name))}</button>
@@ -2450,7 +2453,8 @@ function qDeviceWord(q) {
 const qVisit = q => /home visit|office visit|house call|on.?site|come (out|to)/i.test([q.need, q.webPref, q.delivery].join(' '));
 function inviteText(q, when = new Date()) {
   const h = when.getHours(), part = h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening', fn = String(q.name || '').trim() ? first(q.name) : '';
-  const map = { hello: `Good ${part}${fn ? ', ' + fn : ''}`, first: fn, name: q.name || '', device: qDeviceWord(q), shopAddr: S().shopAddrText || DEF.shopAddrText, shopPhone: S().shopPhone };
+  const me = String(S().myName || '').trim(), intro = me ? `this is ${me} with Rapid Computer Repair` : 'this is Rapid Computer Repair';
+  const map = { hello: `Good ${part}${fn ? ', ' + fn : ''}`, intro, myName: me, first: fn, name: q.name || '', device: qDeviceWord(q), shopAddr: S().shopAddrText || DEF.shopAddrText, shopPhone: S().shopPhone };
   const k = qVisit(q) ? 'msgInviteVisit' : 'msgInvite';
   return (S()[k] || DEF[k]).replace(/\{(\w+)\}/g, (m, x) => map[x] ?? m);
 }
@@ -3385,7 +3389,7 @@ function partsBody() {
   const list = DB.parts.filter(p => (!ui.pLow || num(p.qty) <= num(p.min)) && (!q || [p.name, p.sku, p.cat, p.supplier, p.loc].join(' ').toLowerCase().includes(q))).sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
   if (!list.length) return `<div class="card empty">${DB.parts.length ? 'No parts match.' : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
   return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
-   ${list.map(p => { const lowp = num(p.qty) <= num(p.min); const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}</td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
+   ${list.map(p => { const lowp = num(p.qty) <= num(p.min); const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
    <td class="num">${money(num(p.cost))}</td><td class="num">${money(num(p.price))}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
    <td style="text-align:center;white-space:nowrap"><button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}</td>
    <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒 eBay</button></td></tr>`; }).join('')}</table></div>`;
@@ -3402,6 +3406,118 @@ function editPart(id) {
    <label class="full">Reorder link<input name="url" value="${esc(p.url || '')}" placeholder="https://…"></label><label class="full">Notes<input name="notes" value="${esc(p.notes || '')}"></label></form>
    <datalist id="suppliers">${suppliers().map(s => `<option value="${esc(s)}">`).join('')}</datalist>`,
    `<button class="btn pri" onclick="savePart('${p.id}')">Save</button>${id ? `<span class="grow"></span><button class="btn danger" onclick="if(confirm('Delete this part?')){removeRec('parts','${p.id}');closeModal(true);render()}">Delete</button>` : ''}`);
+}
+/* ---- 🧩 Parts ↔ customers: which customers got a part like this (tickets = certain; older invoices = likely, matched by part type
+   + device model), the parts on each customer's page, and past customers whose device a part in stock fits ("who could use this"). ---- */
+const PART_KINDS = [            // first match wins: covers before screens ("LCD Back Cover"), keyboards before touchpads ("Palmrest Keyboard Touchpad")
+  ['cover', /\b(back cover|lcd cover|top cover|a[- ]cover|bottom (case|cover)|base cover|lcd lid)\b/i, 'case part'],
+  ['keyboard', /\b(keyboard|palm ?rest|top ?case|c[- ]cover)\b/i, 'keyboard'],
+  ['screen', /\b(lcd|led|oled|screen|display|digitizer|panel)\b/i, 'screen'],
+  ['battery', /\bbatter(y|ies)\b/i, 'battery'],
+  ['touchpad', /\b(touch ?pad|track ?pad)\b/i, 'touchpad'],
+  ['hinge', /\bhinges?\b/i, 'hinge'],
+  ['board', /\b(logic ?board|mother ?board|mobo|system board)\b/i, 'motherboard'],
+  ['drive', /\b(ssd|nvme|m\.2|hdd|hard drive|msata)\b/i, 'drive'],
+  ['ram', /\b(ram|ddr\d|memory|so-?dimm)\b/i, 'memory'],
+  ['fan', /\b(fans?|heat ?sink|cooler)\b/i, 'fan'],
+  ['power', /\b(charger|ac adapter|power adapter|dc jack|charging port|power supply|psu)\b/i, 'charger'],
+];
+const partKind = s => (PART_KINDS.find(k => k[1].test(String(s || ''))) || [''])[0];
+const kindWord = k => (PART_KINDS.find(x => x[0] === k) || [, , 'part'])[2];
+const BRANDS = [['HP', /\b(hp|hewlett|envy|pavilion|elitebook|probook|omen|spectre|victus|zbook|chromebook 14a)\b/i], ['Dell', /\b(dell|inspiron|latitude|xps|vostro|alienware|precision|optiplex)\b/i],
+  ['Lenovo', /\b(lenovo|thinkpad|ideapad|yoga|legion|thinkbook|thinkcentre)\b/i], ['ASUS', /\b(asus|vivobook|zenbook|rog|tuf)\b/i], ['Apple', /\b(apple|macbook|imac|a1\d{3}|a2\d{3})\b/i],
+  ['Acer', /\b(acer|aspire|nitro|predator|swift)\b/i], ['MSI', /\bmsi\b/i], ['Microsoft', /\b(microsoft|surface)\b/i], ['Samsung', /\bsamsung\b/i], ['Gigabyte', /\b(gigabyte|aorus)\b/i], ['Razer', /\brazer\b/i], ['Toshiba', /\b(toshiba|dynabook)\b/i]];
+const brandOf = s => (BRANDS.find(b => b[1].test(String(s || ''))) || [''])[0];
+const MODEL_STOP = new Set(['X360', '2IN1', '1080P', '1440P', '4K', 'WUXGA', 'NTSC']);
+function modelToks(s) {        // model-looking words ("15-CS0010NR", "17M-CH", "A2337", "PC14250", "3510", "840 G3" → "840G3"), letters+digits only
+  const w = String(s || '').toUpperCase().replace(/[“”″"]|''/g, ' ').split(/[\s,/()[\]]+/).map(x => x.replace(/[^A-Z0-9]/g, '')).filter(Boolean), out = [];
+  w.forEach((x, i) => { if (/^\d{2,4}$/.test(x) && /^G\d{1,2}$/.test(w[i + 1] || '')) out.push(x + w[i + 1]); });
+  for (const c of w) {
+    if (c.length < 4 || !/\d/.test(c) || MODEL_STOP.has(c)) continue;
+    if (/^\d+(HZ|NIT|NITS|W|WH|MAH|GB|TB|MHZ|GHZ|PIN|INCH|IN|MM|P|NTSC|SRGB)$/.test(c) || /^\d{3,4}X\d{3,4}$/.test(c) || /^(19|20)\d\d$/.test(c) || /^(DDR|USB|GEN)\d/.test(c)) continue;
+    out.push(c);
+  }
+  return [...new Set(out)];
+}
+const devKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function partFitsDev(p, dev) {  // does this stock part fit that device ("HP Envy 17-ch0004")? same brand (when both known) + a model word in common
+  const pb = brandOf(p.name), db = brandOf(dev); if (pb && db && pb !== db) return false;
+  const D = devKey(dev); if (D.length < 4) return false;
+  return modelToks(p.name + ' ' + (p.sku || '')).some(t => D.includes(t));
+}
+const devOfInv = e => [e.make, e.model].filter(Boolean).join(' ') || '';
+const isPartLine = d => /^\s*parts?\b/i.test(d) || (!!partKind(d) && !/labor|diagnos|install|service|fee|bill of sale/i.test(d));
+let PU = { key: '', m: {} };
+function partUses(p) {          // customers who got this part (ticket = certain) or the same kind of part for a device it fits (invoice = likely)
+  const key = INV.length + '|' + DB.savedAt; if (PU.key !== key) PU = { key, m: {} };
+  if (PU.m[p.id]) return PU.m[p.id];
+  const kind = partKind(p.name), out = [], seenInv = new Set();
+  for (const t of DB.tickets) {
+    const ps = (t.parts || []).filter(x => x.invId === p.id), ord = DB.orders.find(o => o.ticketId === t.id && (o.invId === p.id || o.part === p.name));
+    if (!ps.length && !ord) continue;
+    if (t.invno) seenInv.add(String(t.invno));
+    out.push({ sure: true, name: t.name, phone: t.phone, dev: devName(t), t: Date.parse(t.pickedUp || t.created) || 0, ref: '#' + t.no, tid: t.id, price: num((ps[0] || {}).price), what: (ps[0] || {}).desc || ord.part });
+  }
+  if (kind) for (const e of INV) {
+    if (!isRev(e) || seenInv.has(String(e.invno))) continue;
+    const dev = devOfInv(e); if (!dev || !partFitsDev(p, dev)) continue;
+    const l = e.lines.find(l => isPartLine(l.d) && partKind(l.d) === kind); if (!l) continue;
+    out.push({ sure: false, name: nameFor(e), phone: e.phone, dev, t: e.t, ref: 'Inv ' + (e.invno || '—'), eid: e.id, price: l.p * l.q, what: l.d });
+  }
+  return PU.m[p.id] = out.sort((a, b) => b.t - a.t);
+}
+function partFits(p) {          // past customers with a device this part fits, newest visit first
+  const out = [];
+  for (const c of customers()) {
+    const devs = [...c.inv.map(devOfInv), ...c.tix.map(devName)].filter(Boolean);
+    const dev = devs.find(d => partFitsDev(p, d)); if (dev) out.push({ c, dev });
+  }
+  return out.sort((a, b) => b.c.last - a.c.last);
+}
+const ago = t => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d < 60 ? plural(d, 'day') + ' ago' : d < 730 ? Math.round(d / 30.4) + ' months ago' : Math.round(d / 365) + ' years ago'; };
+const partWarr = t => { const d = Math.floor((Date.now() - t) / 864e5); return d <= 30 ? `<span class="tag green" title="Parts warranty: 30 days">Under parts warranty · ${30 - d}d left</span>` : ''; };
+function fillOffer(p, c, dev) {
+  return String(S().msgPartOffer || DEF.msgPartOffer).replace(/\{first\}/g, first(c.name) === 'there' ? 'there' : first(c.name)).replace(/\{kind\}/g, kindWord(partKind(p.name)))
+    .replace(/\{device\}/g, dev).replace(/\{priceLine\}/g, num(p.price) ? ` (${money0(num(p.price))} for the part)` : '').replace(/\{shopPhone\}/g, S().shopPhone);
+}
+function partOffer(pid, key) {  // remember who was offered this part (synced, so the other devices see "Texted …")
+  const p = DB.parts.find(x => x.id === pid); if (!p) return;
+  p.offers = { ...(p.offers || {}), [key]: nowISO() }; upsert('parts', p);
+  setTimeout(() => partModal(pid), 300);
+}
+function partModal(id) {
+  const p = DB.parts.find(x => x.id === id); if (!p) return;
+  const uses = partUses(p), fits = partFits(p), kind = kindWord(partKind(p.name)), offers = p.offers || {};
+  const custLink = (name, phone, label) => { const c = findCust(name, phone); return c ? `<a href="#" onclick="custModal(${js(c.key)});return false">${esc(label)}</a>` : esc(label); };
+  modal(`🧩 ${esc(partWords(p.name).slice(0, 90))}`, `<div class="small muted" style="margin-top:-4px;margin-bottom:8px">${esc(kind)} · ${num(p.qty)} in stock${num(p.price) ? ' · ' + money(num(p.price)) : ''}${modelToks(p.name).length ? ' · fits: ' + esc(modelToks(p.name).slice(0, 6).join(', ')) : ''}</div>
+    <div class="sec-h">🧾 Customers who got one (${uses.length})</div>
+    ${uses.length ? `<div class="tablewrap"><table class="t"><tr><th>When</th><th>Customer</th><th>Device</th><th>Ticket / invoice</th><th class="num">Charged</th><th></th></tr>${uses.map(u => `<tr><td data-l="When">${new Date(u.t).toLocaleDateString()}<div class="muted small">${ago(u.t)}</div></td>
+      <td data-l="Customer">${custLink(u.name, u.phone, u.name || fmtPhone(u.phone) || '—')}</td><td data-l="Device">${esc(u.dev)}<div class="muted small">${esc(String(u.what).slice(0, 60))}</div></td>
+      <td data-l="Ref">${u.tid ? `<a href="#" onclick="closeModal();editTicket('${u.tid}');return false">${esc(u.ref)}</a>` : `<a href="#" onclick="invModal(${js(u.eid)});return false">${esc(u.ref)}</a>`}</td><td class="num">${u.price ? money(u.price) : ''}</td>
+      <td>${u.sure ? '<span class="tag green" title="Taken from stock on this ticket">This part</span>' : `<span class="tag" title="Same kind of part (${esc(kind)}) for a device this part fits — from an older invoice">Likely</span>`} ${partWarr(u.t)}</td></tr>`).join('')}</table></div>`
+      : `<div class="muted small">Nobody yet. When you add this part to a ticket from stock, the customer shows here.</div>`}
+    <div class="sec-h">🎯 Who could use this (${fits.length})</div>
+    <p class="small muted" style="margin-top:0">Past customers with a device this ${esc(kind)} fits. 💬 Text sends a ready-made offer (edit it in Settings › Messages).</p>
+    ${fits.length ? `<div class="tablewrap"><table class="t"><tr><th>Customer</th><th>Device</th><th>Last visit</th><th></th></tr>${fits.slice(0, 60).map(({ c, dev }) => { const d = digits(c.phone).slice(-10), had = uses.find(u => findCust(u.name, u.phone) === c);
+      return `<tr><td data-l="Customer"><a href="#" onclick="custModal(${js(c.key)});return false">${esc(c.name || c.phone || '—')}</a>${c.name && c.phone ? `<div class="muted small">${esc(c.phone)}</div>` : ''}</td><td data-l="Device">${esc(dev)}${had ? `<div class="small">got a ${esc(kind)} ${ago(had.t)}</div>` : ''}</td>
+      <td data-l="Last visit">${c.last ? ago(c.last) : '—'}</td><td style="white-space:nowrap">${offers[c.key] ? `<span class="tag blue" title="${esc(new Date(offers[c.key]).toLocaleString())}">Texted ${esc(new Date(offers[c.key]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</span> ` : ''}${d.length === 10 ? `<a class="btn sm" href="sms:+1${d}?body=${encodeURIComponent(fillOffer(p, c, dev))}" onclick="partOffer('${p.id}',${js(c.key)})">💬 Text</a>` : ''}</td></tr>`; }).join('')}</table></div>${fits.length > 60 ? `<p class="small muted">Showing the 60 most recent of ${fits.length}.</p>` : ''}`
+      : `<div class="muted small">No past customer has a device with a model number in this part's name. Adding the model (e.g. "HP 15-CS0010NR") to the part's name or SKU helps it match.</div>`}`,
+    `<button class="btn" onclick="editPart('${p.id}')">Edit part</button><span class="grow"></span><button class="btn" onclick="closeModal()">Close</button>`, true);
+}
+function partStats(p) { const u = partUses(p).length, f = partFits(p).length; return u || f ? `<a href="#" class="small" onclick="partModal('${p.id}');return false">👥 ${u ? plural(u, 'customer') + ' got one' : ''}${u && f ? ' · ' : ''}${f ? 'fits ' + plural(f, 'customer') : ''}</a>` : `<a href="#" class="small muted" onclick="partModal('${p.id}');return false">👥 customers</a>`; }
+function custParts(c) {         // the parts this customer got (tickets + invoice part lines) and parts in stock that fit their devices
+  const rows = [];
+  for (const t of c.tix) for (const x of t.parts || []) if (x.desc && isPartLine(x.desc)) rows.push({ t: Date.parse(t.pickedUp || t.created) || 0, d: x.desc, p: num(x.price), dev: devName(t), ref: `<a href="#" onclick="closeModal();editTicket('${t.id}');return false">#${t.no}</a>` });
+  // an invoice made from a ticket is skipped only when that ticket already listed its parts (else the invoice's part lines are the record)
+  const tixInv = new Set(c.tix.filter(t => (t.parts || []).some(x => x.desc && isPartLine(x.desc))).map(t => String(t.invno || '')).filter(Boolean));
+  for (const e of c.inv) if (isRev(e) && !tixInv.has(String(e.invno))) for (const l of e.lines) if (isPartLine(l.d)) rows.push({ t: e.t, d: l.d, p: l.p * l.q, dev: devOfInv(e), ref: `<a href="#" onclick="invModal(${js(e.id)});return false">Inv ${esc(e.invno || '—')}</a>` });
+  rows.sort((a, b) => b.t - a.t);
+  const devs = [...c.inv.map(devOfInv), ...c.tix.map(devName)].filter(Boolean);
+  const stock = DB.parts.filter(p => num(p.qty) > 0 && devs.some(d => partFitsDev(p, d)));
+  if (!rows.length && !stock.length) return '';
+  return `<div class="sec-h">🧩 Parts (${rows.length})</div>
+    ${rows.length ? `<div class="tablewrap"><table class="t">${rows.map(r => `<tr><td data-l="When">${new Date(r.t).toLocaleDateString()}<div class="muted small">${ago(r.t)}</div></td><td data-l="Part">${esc(r.d.replace(/^\s*parts?\s*[–—-]\s*/i, ''))}<div class="muted small">${esc(r.dev)}</div></td><td data-l="Ref">${r.ref}</td><td class="num">${r.p ? money(r.p) : ''}</td><td>${partWarr(r.t)}</td></tr>`).join('')}</table></div>` : ''}
+    ${stock.length ? `<div class="small" style="margin-top:6px"><b>In stock that fits their device:</b> ${stock.map(p => `<a href="#" class="tag blue" onclick="partModal('${p.id}');return false">${esc(partWords(p.name).slice(0, 60))}</a>`).join(' ')}</div>` : ''}`;
 }
 /* ---- eBay (for buying parts): search links only; eBay has no Claude connector and its API needs a server ---- */
 const EBAY_FILTERS = '&LH_BIN=1&LH_PrefLoc=1';            // Buy It Now, US sellers
@@ -3426,7 +3542,7 @@ function vOrders() {
   const openO = DB.orders.filter(o => !['received', 'cancelled'].includes(o.status));
   return `<div class="grid kpis">${kpi('Open orders', openO.length, money0(sum(openO, o => num(o.cost) * (num(o.qty) || 1))) + ' on order', '')}${kpi('Late', openO.filter(o => o.eta && o.eta < today()).length, 'past ETA', '', openO.some(o => o.eta && o.eta < today()) ? 'alert' : '')}
     ${kpi('Arriving today', openO.filter(o => o.eta === today()).length, '', '')}${kpi('Tickets waiting on parts', DB.tickets.filter(t => t.status === 'parts').length, '', "ui.tMode='list';ui.tFilter='parts';go('tickets')")}</div>
-   <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending().length ? ` <span class="tag blue">${gmPending().length} new</span>` : ''}</button>` : ''}<button class="btn" onclick="editOrder()">+ New order</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">🛒 My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
+   <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="GM.view='gmail';gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending(GM.list).length ? ` <span class="tag blue">${gmPending(GM.list).length} new</span>` : ''}</button>` : ''}<button class="btn desk-only" title="Uses the eBay → RCR button in Chrome" onclick="GM.view='ebay';gmPending().length ? gmailList() : ebayGet()">🛒 Get eBay purchases${gmPending(EB.list).length ? ` <span class="tag blue">${gmPending(EB.list).length} new</span>` : ''}</button><button class="btn" onclick="editOrder()">+ New order</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
    ${list.length ? `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Supplier</th><th>For</th><th>Ordered</th><th>ETA</th><th>Tracking</th><th class="num">Cost</th><th>Status</th><th></th></tr>
    ${list.map(o => `<tr><td><b>${esc(o.part)}</b>${num(o.qty) > 1 ? ` ×${num(o.qty)}` : ''}${o.notes ? `<div class="muted small">${esc(o.notes)}</div>` : ''}</td><td>${o.url ? `<a target="_blank" href="${esc(o.url)}">${esc(o.supplier || 'link')}</a>` : isEbay(o.supplier) ? `<a target="_blank" href="${EBAY_ORDERS}" title="Opens your eBay purchase history">${esc(o.supplier)} ↗</a>` : esc(o.supplier || '')}${o.orderNo ?`<div class="muted small">Order ${esc(o.orderNo)}</div>` : ''}</td>
     <td class="small">${o.ticketId ? `<a href="#" onclick="editTicket('${o.ticketId}');return false">${ticketRef(o.ticketId)}</a>` : o.addToStock ? 'Stock' : ''}</td><td class="small">${fmtDs(o.ordered)}</td>
@@ -3693,7 +3809,8 @@ function impSave() {
   if (!recv.length) render(); if (view !== 'orders') go('orders');
   const msg = [n ? `Imported ${plural(n, 'item')}` : '', upd ? `updated ${plural(upd, 'order')}` : '', recv.length ? `${recv.length} marked received` : ''].filter(Boolean).join(', ');
   toast(msg ? msg + '.' : 'Nothing new to import.', msg ? 'ok' : '');
-  if (P.fromGmail && GM.list) { GM.list = GM.list.filter(o => o.P.orderNo !== P.orderNo); gmHide(P.orderNo, P.sig); if (gmPending().length) setTimeout(gmailList, 400); }
+  // from the Gmail or eBay list: take the order off both lists (the eBay list exists even when Gmail was never checked)
+  if (P.fromGmail) { const off = L => L && L.filter(o => o.P.orderNo !== P.orderNo); GM.list = off(GM.list); EB.list = off(EB.list); gmHide(P.orderNo, P.sig); if (gmPending().length) setTimeout(gmailList, 400); }
 }
 
 /* ---- 📬 Check Gmail (web app only): finds Amazon / eBay order emails in the shop Gmail — including ones forwarded there from
@@ -3703,7 +3820,14 @@ const GM = { list: null, at: 0, busy: false };
 const GM_Q = '(amazon OR ebay) ("order #" OR "order number" OR "order confirmed" OR "ordered" OR shipped OR delivered OR "out for delivery") -from:business.amazon.com -category:promotions -category:social -in:draft -in:chats newer_than:';
 const gmSeen = () => { try { return JSON.parse(localStorage.getItem('rcr-gmail-done') || '{}'); } catch { return {}; } };
 function gmHide(no, sig) { const s = gmSeen(); s[no] = sig || 'hide'; const k = Object.keys(s); if (k.length > 400) delete s[k[0]]; localStorage.setItem('rcr-gmail-done', JSON.stringify(s)); }
-const gmPending = () => (GM.list || []).filter(o => gmSeen()[o.P.orderNo] !== o.P.sig);
+// The review list shows either the Gmail orders or the ones the "eBay → RCR" Chrome add-on sent (GM.view = 'gmail' | 'ebay')
+const EB = { list: null, at: 0 };
+const gmPending = (L = GM.view === 'ebay' ? EB.list : GM.list) => (L || []).filter(o => gmSeen()[o.P.orderNo] !== o.P.sig);
+function gmKind(P) {          // new order / news (shipped, delivered, tracking, ETA) / nothing new, compared with Parts Orders
+  const have = DB.orders.filter(o => o.orderNo === P.orderNo), rank = { ordered: 0, shipped: 1, backorder: 0, received: 2, cancelled: 3 };
+  const news = have.length && have.some(o => rank[o.status] < rank[P.status] || (P.tracking && o.tracking !== P.tracking) || (P.eta && o.eta !== P.eta && o.status !== 'received'));
+  return !have.length ? 'new' : news ? 'update' : 'same';
+}
 const b64 = s => { const bin = atob(String(s).replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); };
 function htmlText(h) {          // email HTML → plain lines (one per block / table cell)
   const doc = new DOMParser().parseFromString(h, 'text/html'); doc.querySelectorAll('style,script,head').forEach(e => e.remove());
@@ -3748,14 +3872,11 @@ async function gmailCheck(quiet) {
       }
       const P = cache[id]; if (P !== 'skip') (byNo[P.orderNo] = byNo[P.orderNo] || []).push(P);
     }
-    GM.list = Object.values(byNo).map(gmMerge).map(P => {
-      const have = DB.orders.filter(o => o.orderNo === P.orderNo), rank = { ordered: 0, shipped: 1, backorder: 0, received: 2, cancelled: 3 };
-      const news = have.length && have.some(o => rank[o.status] < rank[P.status] || (P.tracking && o.tracking !== P.tracking) || (P.eta && o.eta !== P.eta && o.status !== 'received'));
-      return { P, kind: !have.length ? 'new' : news ? 'update' : 'same' };
-    }).filter(o => o.kind !== 'same').sort((a, b) => b.P.when - a.P.when);
+    GM.list = Object.values(byNo).map(gmMerge).map(P => ({ P, kind: gmKind(P) })).filter(o => o.kind !== 'same').sort((a, b) => b.P.when - a.P.when);
     GM.at = Date.now(); localStorage.setItem('rcr-gmail-at', GM.at);
-    const n = gmPending().length; softRender();
-    if (quiet) { if (n) toast(`📬 ${plural(n, 'Amazon / eBay order')} in Gmail to import.`, '', [['Review', gmailList]]); }
+    if (!quiet) GM.view = 'gmail';
+    const n = gmPending(GM.list).length; softRender();
+    if (quiet) { if (n) toast(`📬 ${plural(n, 'Amazon / eBay order')} in Gmail to import.`, '', [['Review', () => { GM.view = 'gmail'; gmailList(); }]]); }
     else if (n) gmailList(); else toast('Gmail checked — no new Amazon / eBay orders. (Forward order emails to the shop Gmail to have them show up here.)', 'ok');
   } catch (e) {
     if (e.name === 'AuthError') { folderOK = false; setSync('reconnect'); if (!quiet) toast('Google sign-in ran out — tap "Sign in again" at the top, then check again.', 'err'); }
@@ -3781,15 +3902,66 @@ function gmAfterSignIn() {        // called once the web app is connected: finis
   if (RCRDrive.hasGmail() && Date.now() - (+localStorage.getItem('rcr-wq-at') || 0) > 10 * 6e4) setTimeout(() => wqCheck(true), 3000);   // website quote requests: every 10 min at most
 }
 function gmailList() {
-  const L = gmPending();
-  if (!L.length) return toast('Nothing new from Gmail.', 'ok');
+  const L = gmPending(), eb = GM.view === 'ebay';
+  if (!L.length) return toast(eb ? 'Nothing new from eBay.' : 'Nothing new from Gmail.', 'ok');
   if (!leaveModal()) return;
-  modal(`📬 From Gmail — ${plural(L.length, 'order')}`, `<p class="small muted" style="margin-top:0">Amazon / eBay order emails in the shop Gmail. Review one to import it (or update the order you already have).</p>
+  modal(eb ? `🛒 From eBay — ${plural(L.length, 'order')}` : `📬 From Gmail — ${plural(L.length, 'order')}`, `<p class="small muted" style="margin-top:0">${eb ? 'Orders from your eBay purchases page, sent by the eBay → RCR button in Chrome. Review one to import it (or update the order you already have). Orders already in Parts Orders with nothing new are left out.' + (EB.cancelled ? ` ${plural(EB.cancelled, 'cancelled order')} left out.` : '') :'Amazon / eBay order emails in the shop Gmail. Review one to import it (or update the order you already have).'}</p>
     ${L.map(({ P, kind }, i) => `<div class="gmrow"><div class="grow"><div><b>${esc(P.supplier)}</b> ${esc(P.orderNo)} <span class="tag ${kind === 'new' ? 'blue' : 'amber'}">${kind === 'new' ? 'New order' : P.status === 'received' ? 'Delivered' : P.status === 'shipped' ? 'Shipped' : 'Update'}</span></div>
       <div class="small">${P.items.map(it => esc(it.title.slice(0, 70)) + (num(it.cost) ? ' · ' + money(num(it.cost)) : '')).join('<br>') || '<span class="muted">No item details in the email — you can type them in</span>'}</div>
       <div class="small muted">${P.ordered ? 'Ordered ' + fmtDs(P.ordered) : ''}${P.eta ? ' · ' + (P.status === 'received' ? 'delivered ' : 'ETA ') + fmtDs(P.eta) : ''}${P.total ? ' · total ' + money(P.total) : ''}${P.mails > 1 ? ' · ' + P.mails + ' emails' : ''}</div></div>
       <div class="gmbtn"><button class="btn sm pri" onclick="gmReview(${i})">Review</button><button class="btn sm" title="Don't show this order again (until it changes)" onclick="gmHide(${js(P.orderNo)},${js(P.sig)});gmailList()">Hide</button></div></div>`).join('')}`,
-    `<span class="small muted">Checked ${GM.at ? new Date(GM.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span><span class="grow"></span><button class="btn" onclick="closeModal();gmailCheck()">⟳ Check again</button>`, true);
+    eb ? `<span class="small muted">Read ${new Date(EB.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span><span class="grow"></span><button class="btn" onclick="closeModal();ebayGet()">🛒 eBay purchases page</button>`
+      : `<span class="small muted">Checked ${GM.at ? new Date(GM.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span><span class="grow"></span><button class="btn" onclick="closeModal();gmailCheck()">⟳ Check again</button>`, true);
+}
+/* ---- 🛒 eBay → RCR: a small Chrome add-on (Claude Projects/RCR/eBay to RCR, loaded unpacked) reads the eBay purchases page
+   the owner is on when they click its toolbar button, and posts each order's text here. Same review list as Gmail. ---- */
+const ebayExt = () => document.documentElement.dataset.rcrEbayExt === '1';
+window.addEventListener('message', e => {
+  if (e.source !== window || !e.data || !e.data.rcrEbay) return;
+  const d = e.data.rcrEbay; if (!Array.isArray(d.orders)) return;
+  setTimeout(() => ebayIn(d), 600);
+});
+function ebayIn(d) {
+  // eBay's buttons and notices on each order card are not item names
+  const JUNK = /^(the item has been cancell?ed\.?|this order (has been|was) cancell?ed\.?|you'?ve requested to return this item\.?|return (requested|started|in progress|closed)\.?|view return details|view (order )?details|more actions|leave feedback|contact (the )?seller|return (this )?items?|track (your )?package|buy (it )?again|view similar items|sell (it|one) like this|add (a )?note|hide order|view receipt|pay now)$/i;
+  const CXL = /^(the item has been cancell?ed\.?\s*|this order (has been|was) cancell?ed\.?\s*|you'?ve requested to return this item\.?\s*|return (requested|started|in progress|closed)\.?\s*)?(view (order |return )?details\s*)?/i;
+  const ps = d.orders.slice(0, 100).map(o => {
+    const raw = String(o.text || '');
+    const P = parsePurchase('eBay order\n' + raw.split('\n').filter(l => !JUNK.test(l.trim())).join('\n'));
+    P.supplier = 'eBay'; if (!P.orderNo && /^\d{2}-\d{5}-\d{5}$/.test(o.no)) P.orderNo = o.no;
+    P.items.forEach(it => { it.title = it.title.replace(CXL, '').trim(); });
+    // the purchases page shows each item twice (picture link + title): keep one of each (a real quantity shows as "Quantity: 2")
+    // (compared loosely: letters/digits only, and one cut short counts as the same; a cut-short copy gives way to the full title)
+    const nk = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''), same = (x, y) => { const a = nk(x.title), b = nk(y.title); return x.cost === y.cost && a.length >= 12 && b.length >= 12 && (a.startsWith(b) || b.startsWith(a) || a.slice(0, 30) === b.slice(0, 30)); };
+    P.items = P.items.filter((it, i, a) => !a.some((x, j) => j !== i && same(x, it) && (nk(x.title).length > nk(it.title).length || (nk(x.title).length === nk(it.title).length && j < i))));
+    P.cancelled = /\bcancell?ed\b/i.test(raw);
+    P.when = d.at || Date.now(); P.src = raw;
+    return P;
+  }).filter(P => P.orderNo);
+  const byNo = {}; ps.forEach(P => (byNo[P.orderNo] = byNo[P.orderNo] || []).push(P));
+  const merged = Object.values(byNo).map(P => Object.assign(gmMerge(P), { cancelled: P.some(x => x.cancelled), mails: 1 }));
+  // cancelled orders that were never imported are left out (one already in Parts Orders is left for you to cancel there)
+  EB.cancelled = merged.filter(P => P.cancelled && !DB.orders.some(o => o.orderNo === P.orderNo)).length;
+  EB.list = merged.filter(P => !(P.cancelled && !DB.orders.some(o => o.orderNo === P.orderNo))).map(P => ({ P, kind: gmKind(P) })).filter(o => o.kind !== 'same');
+  EB.at = Date.now(); GM.view = 'ebay';
+  if (location.hash !== '#orders') location.hash = 'orders'; else softRender();
+  const n = gmPending().length, all = Object.keys(byNo).length;
+  if (!all) return toast("eBay → RCR: couldn't read any orders from that page.", 'err');
+  if (!n) return toast(`🛒 eBay: ${plural(all, 'order')} read — nothing new; they're all in Parts Orders already.`, 'ok');
+  setTimeout(gmailList, 50);
+}
+function ebayGet() {          // 🛒 Get eBay purchases: open the purchases page (the add-on does the rest), or explain the one-time setup
+  if (ebayExt()) { window.open(EBAY_ORDERS, '_blank'); return toast('On the eBay page, click the RCR button in Chrome\'s toolbar (top right) to send the purchases here.'); }
+  modal('🛒 Get eBay purchases — one-time setup', `<p>A small Chrome add-on, <b>eBay → RCR</b>, adds a button to Chrome. On your eBay <i>Purchases</i> page, click it and your orders come straight into Parts Orders for review.</p>
+    <ol class="small" style="padding-left:18px;line-height:1.7">
+      <li>In Chrome, go to <b>chrome://extensions</b> (type it in the address bar).</li>
+      <li>Turn on <b>Developer mode</b> (top right).</li>
+      <li>Click <b>Load unpacked</b> and pick the folder <b>My Drive › Claude Projects › RCR › eBay to RCR</b>.</li>
+      <li>On the new <b>eBay → RCR</b> card click <b>Details</b> and turn on <b>Allow access to file URLs</b> (so it can reach this dashboard on the computer).</li>
+      <li>Click the puzzle piece 🧩 at the top right of Chrome and <b>pin</b> eBay → RCR.</li>
+      <li>Reload this page.</li></ol>
+    <p class="small muted">It only reads the eBay page you're on, and only when you click it. Nothing is sent anywhere except into this dashboard. Works on a computer (Chrome), not on the iPhone.</p>`,
+    `<button class="btn" onclick="closeModal()">Close</button><a class="btn" target="_blank" href="${EBAY_ORDERS}">eBay purchases ↗</a>`);
 }
 function gmReview(i) {
   const o = gmPending()[i]; if (!o) return;
@@ -4019,6 +4191,7 @@ function vSettings() {
     <p class="small muted">${invInfo.files.length ? 'Loaded: ' + esc(invInfo.files.join(', ')) + ' · ' + INV.length + ' invoices' + (invInfo.loadedAt ? ' · ' + fmtTs(invInfo.loadedAt) : '') : ''}${invInfo.errors.length ? '<br><span class="down">' + esc(invInfo.errors.join(' · ')) + '</span>' : ''}</p></div>
   <div class="card"><h3>🏪 Shop</h3><form class="f" onsubmit="return false" onchange="saveSettings(formData(this));toast('Saved')">
     <label class="full">Address on printed tickets<select name="shopAddr">${ADDRS.map(a => `<option ${a === s.shopAddr ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+    <label class="full">Your name in text messages ("this is ___ with Rapid Computer Repair"; leave empty for just "this is Rapid Computer Repair")<input name="myName" value="${esc(s.myName ?? '')}" placeholder="e.g. John"></label>
     <label class="full">Address in text messages<input name="shopAddrText" value="${esc(s.shopAddrText || DEF.shopAddrText)}"></label>
     <label>Phone<input name="shopPhone" type="tel" inputmode="tel" value="${esc(fmtPhone(s.shopPhone))}"></label><label>Email<input name="shopEmail" value="${esc(s.shopEmail)}"></label>
     <label>Website<input name="shopWeb" value="${esc(s.shopWeb)}"></label><label>Monthly sales goal $<input name="goal" inputmode="decimal" value="${esc(s.goal || '')}" placeholder="optional"></label>
@@ -4029,7 +4202,7 @@ function vSettings() {
     <label>Next ticket number<input name="nextTicket" type="number" value="${esc(s.nextTicket)}"></label><label>Pickup reminder after (days)<input name="staleDays" type="number" value="${esc(s.staleDays)}"></label></form></div>
   <div class="card"><h3>💬 Message templates</h3><p class="small muted">Used by the "Copy … text" buttons. Fill-ins: {first} {name} {device} {no} {estimate} {estimateLine} {total} {diag} {review} {shopPhone} {readyDate} {readyDays}</p>
     <form class="f" onsubmit="return false" onchange="saveSettings(formData(this));toast('Saved')">
-    ${[...MSG_TYPES, ['msgAppt', 'Appointment reminder (emailed the day before by the 🤖 RCR Helper) — fill-ins {first} {type} {when} {addrLine} {shopPhone}'], ['msgLead', 'Website lead follow-up (Leads page)'], ['msgInvite', 'Invite to bring it in (💬 Text on a quote request with no price yet) — fill-ins {hello} = "Good morning, Amy" (morning / afternoon / evening by the clock) {device} {shopAddr} {first} {shopPhone}'], ['msgInviteVisit', 'Same, when they asked for a home or office visit — same fill-ins'], ['msgQuote', 'Price quote (Quotes) — fill-ins {forDevice} {lines} {total} {depositLine} {benchLine}']].map(([k, l]) => `<label class="full">${l}<textarea name="${k}" rows="2">${esc(s[k])}</textarea></label>`).join('')}</form></div>
+    ${[...MSG_TYPES, ['msgAppt', 'Appointment reminder (emailed the day before by the 🤖 RCR Helper) — fill-ins {first} {type} {when} {addrLine} {shopPhone}'], ['msgLead', 'Website lead follow-up (Leads page)'], ['msgPartOffer', 'Part in stock offer (Inventory › 👥 › Who could use this) — fill-ins {first} {kind} {device} {priceLine} {shopPhone}'],['msgInvite', 'Invite to bring it in (💬 Text on a quote request with no price yet) — fill-ins {hello} = "Good morning, Amy" (morning / afternoon / evening by the clock) {intro} = "this is <your name> with Rapid Computer Repair" (Settings › Shop) {device} {shopAddr} {first} {shopPhone}'], ['msgInviteVisit', 'Same, when they asked for a home or office visit — same fill-ins'], ['msgQuote', 'Price quote (Quotes) — fill-ins {forDevice} {lines} {total} {depositLine} {benchLine}']].map(([k, l]) => `<label class="full">${l}<textarea name="${k}" rows="2">${esc(s[k])}</textarea></label>`).join('')}</form></div>
   ${robotCard()}
   <div class="card"><h3>🧾 Printed check-in ticket terms</h3><p class="small muted">Printed on every repair ticket. These are a starting point — not reviewed by a lawyer.</p>
     <form class="f" onsubmit="return false" onchange="saveSettings(formData(this));toast('Saved')"><label class="full"><textarea name="terms" rows="8">${esc(s.terms)}</textarea></label></form></div>
