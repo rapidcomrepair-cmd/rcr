@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-211812">
+<meta name="rcr-build" content="20261201-212630">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796181451117">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796181939897">
 </head>
 <body>
 <div id="app">
@@ -926,7 +926,7 @@ function render() {
 const PHONE_FOLD = {
   settings: ['Folders inside RCR', 'Shop', 'Message templates', 'Printed check-in ticket', 'Backup'],
   tools: ['Windows commands', 'Mac commands', 'Data transfer time', 'Subnet calculator', 'Password generator', 'BIOS & boot menu keys'],
-  profit: ['Where the expenses go', 'Parts bought from', 'Profit by job type', 'Part costs still blank', 'Needs Review'] };
+  profit: ['Where the expenses go', 'Parts bought from', 'Profit by job type', 'Parts profit', 'Part costs still blank', 'Needs Review'] };
 const PHONE_HIDE = { settings: ['Shortcuts'] };                 // keyboard shortcuts mean nothing on a phone
 function phoneFolds() {
   if (!PHONE_W.matches) return;
@@ -3020,7 +3020,7 @@ function profitChart(ms, ly) {               // income bars, net-profit bars and
   return s + `</svg><div class="small muted"><span style="color:#93b4ec">■</span> income &nbsp; <span style="color:#16a34a">■</span> net profit &nbsp; <span style="color:#f59e0b">●</span> 2025 take-home</div>`;
 }
 function vProfit() {
-  if (!LEDGER) { if (!ledgerBusy && !ledgerErr) loadLedger(); return `<div class="card empty">${ledgerErr ? '⚠ ' + esc(ledgerErr) + `<div style="margin-top:10px"><button class="btn" onclick="ledgerErr='';loadLedger(true)">Try again</button></div>` : 'Reading your ledger…'}<div class="small muted" style="margin-top:8px">Ledger file: RCR/${esc(S().ledgerPath)} · change it in Settings</div></div>`; }
+  if (!LEDGER) { if (!ledgerBusy && !ledgerErr) loadLedger(); return partsProfitCard() + `<div class="card empty">${ledgerErr ? '⚠ ' + esc(ledgerErr) + `<div style="margin-top:10px"><button class="btn" onclick="ledgerErr='';loadLedger(true)">Try again</button></div>` : 'Reading your ledger…'}<div class="small muted" style="margin-top:8px">Ledger file: RCR/${esc(S().ledgerPath)} · change it in Settings</div></div>`; }
   if (Date.now() - (LEDGER.checked || 0) > 60000 && !ledgerBusy) loadLedger();     // picks up changes to the workbook
   const L = LEDGER, ms = L.months.filter(m => m.income || m.exp || m.partCost), tot = k => sum(ms, m => m[k]);
   const inc = tot('income'), net = tot('net'), pc = tot('partCost'), ex = tot('exp');
@@ -3067,6 +3067,7 @@ function vProfit() {
         ${hbars(Object.entries(types).sort((a, b) => (b[1].ch - b[1].co) - (a[1].ch - a[1].co)).slice(0, 10).map(([t, o]) => ({ l: `${t} (${o.n}) · ${pct(o.ch - o.co, o.ch)} margin`, v: Math.round(o.ch - o.co) })), money0, () => '#16a34a')}
         <div class="small muted" style="margin-top:6px">Profit = charged − part cost, before shop expenses. ${uncosted ? `${plural(uncosted, 'job')} left out (part cost not filled in).` : ''}${quick ? ` Not shown: ${money0(quick)} of quick fixes paid without an invoice.` : ''}</div></div>
     </div>
+    ${partsProfitCard()}
     <div class="grid c2">
       <div class="card"><h3>🧩 Part costs still blank <span class="r muted small">${missing.length}</span></h3>
         ${missing.length ? `<div class="small" style="margin-bottom:6px">${plural(missing.length, 'part line')} (${money0(sum(missing, j => j.charged))} charged) have no part cost on the Jobs tab. If the purchase is on the Expenses tab it's already counted; otherwise fill in the cost in the ledger for exact per-job profit.</div>
@@ -3077,6 +3078,25 @@ function vProfit() {
     </div>`;
 }
 
+// 🧩 Parts profit: every part a customer surely got (ticket, ✓ confirmed, ＋ Add a part): charged vs what it cost you
+function partsDeals() {
+  const out = [];
+  for (const p of DB.parts) for (const u of partUses(p).filter(u => u.sure)) out.push({ p, u, d: partDeal(p, u) });
+  return out.sort((a, b) => b.u.t - a.u.t);
+}
+function partsProfitCard() {
+  const all = partsDeals(), priced = all.filter(x => !x.d.bundled), bundled = all.filter(x => x.d.bundled);
+  const ch = sum(priced, x => x.d.charged), co = sum(priced, x => x.d.cost), pr = ch - co;
+  const loss = priced.filter(x => x.d.profit < 0), thin = priced.filter(x => x.d.profit >= 0 && x.d.cost && x.d.charged < partCharge(x.d.cost) - 0.5);
+  const row = x => `<div class="li"><div class="tx"><a href="#" onclick="partModal('${x.p.id}');return false"><b>${esc(partWords(x.p.name).slice(0, 70))}</b></a><div class="s">${esc(x.u.name || '—')} · ${esc(x.u.ref)} · charged ${money(x.d.charged)} · cost ${x.p.costEst ? '≈' : ''}${money(x.d.cost)}${x.d.cost && partCharge(x.d.cost) ? ` · price sheet ${money(partCharge(x.d.cost))}` : ''}</div></div><div>${dealTxt(x.d)}</div></div>`;
+  return `<div class="card" style="margin-bottom:14px"><h3>🧩 Parts profit <span class="r small muted">${plural(all.length, 'part')} matched to a customer</span></h3>
+    ${all.length ? `<div class="grid kpis" style="margin-bottom:8px">${kpi('Charged for parts', money0(ch), plural(priced.length, 'part') + ' with a price', '')}${kpi('What they cost you', money0(co), '', '')}${kpi('Profit on parts', money0(pr), ch ? Math.round(pr / ch * 100) + '% of what you charged' : '', '', pr >= 0 ? 'good' : 'alert')}${kpi('Avg markup', co ? Math.round(pr / co * 100) + '%' : '—', 'over cost', '')}</div>
+      ${loss.length ? `<div class="sec-h down">Charged less than cost (${loss.length})</div>${loss.slice(0, 15).map(row).join('')}` : ''}
+      ${thin.length ? `<div class="sec-h">Below your price sheet (${thin.length})</div>${thin.slice(0, 15).map(row).join('')}` : ''}
+      ${bundled.length ? `<div class="small muted" style="margin-top:6px">${plural(bundled.length, 'part')} went on jobs with no separate part line (billed with the labor), so they're not in these totals: ${money0(sum(bundled, x => x.d.cost))} of part cost.</div>` : ''}
+      <details style="margin-top:8px"><summary class="small">All ${plural(all.length, 'matched part')}</summary>${all.map(row).join('')}</details>`
+      : `<div class="empty">No parts matched to customers yet. In Inventory › Used — who got it?, or ＋ Add a part in a customer's window, say who got each part, and charged vs cost shows up here.</div>`}</div>`;
+}
 /* ============ FOLLOW-UPS ============ */
 function vFollow() {
   const items = followItems(), groups = {};
@@ -3477,7 +3497,7 @@ function partsBody() {
   const total = list.length, lim = ui.pLim || 60; list.splice(lim);
   if (!list.length) return `<div class="card empty">${DB.parts.length ? (q || ui.pLow ? 'No parts match.' : ui.pTab === 'used' ? 'No used parts waiting for a customer. Past purchases you import as "Used already" land here until you say who got them.' : ui.pTab === 'given' ? 'No parts given out yet. When a part is used on a ticket (or you confirm a customer got it) and stock hits 0, it moves here.' : ui.pTab === 'out' ? 'Nothing is out of stock.' : 'Nothing in stock right now.') : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
   const gone = p => num(p.qty) <= 0 && (p.used || usedUp(p));          // used up on a job: no stock buttons or sale price
-  const has = f => list.some(f), cCat = has(p => p.cat), cSku = has(p => p.sku), cLoc = has(p => p.loc), cMg = has(p => num(p.price) && !gone(p)), cPr = has(p => !gone(p));
+  const has = f => list.some(f), cDeal = has(p => usedUp(p)), cCat = has(p => p.cat), cSku = has(p => p.sku), cLoc = has(p => p.loc), cMg = has(p => num(p.price) && !gone(p)), cPr = has(p => !gone(p));
   const ref = u => u.tid ? `<a href="#" onclick="editTicket('${u.tid}');return false">${esc(u.ref)}</a>` : `<a href="#" onclick="invModal(${js(u.eid)});return false">${esc(u.ref)}</a>`;
   const status = p => {
     const gv = usedUp(p) && partGiven(p)[0];
@@ -3486,7 +3506,7 @@ function partsBody() {
       return lk ? `🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it?</button>` : `Used · <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a>`; }
     return '';
   };
-  return `<div class="tablewrap"><table class="t ptab"><tr><th>Part</th>${cCat ? '<th>Category</th>' : ''}${cSku ? '<th>SKU</th>' : ''}${cLoc ? '<th>Location</th>' : ''}<th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th>${cPr ? '<th class="num">Price</th>' : ''}${cMg ? '<th class="num">Margin</th>' : ''}<th style="text-align:center">In stock</th><th></th></tr>
+  return `<div class="tablewrap"><table class="t ptab"><tr><th>Part</th>${cCat ? '<th>Category</th>' : ''}${cSku ? '<th>SKU</th>' : ''}${cLoc ? '<th>Location</th>' : ''}<th>Supplier</th><th style="cursor:pointer;white-space:nowrap" title="Click to sort newest / oldest" onclick="setPSort(pSort() === 'newest' ? 'oldest' : 'newest');render()">Purchased ${pSort() === 'newest' ? '▼' : pSort() === 'oldest' ? '▲' : '⇅'}</th><th class="num">Cost</th>${cDeal ? '<th class="num">Charged</th><th class="num">Profit</th>' : ''}${cPr ? '<th class="num">Price</th>' : ''}${cMg ? '<th class="num">Margin</th>' : ''}<th style="text-align:center">In stock</th><th></th></tr>
    ${list.map(p => { const lowp = isLow(p), g = gone(p), b = partBought(p), st = status(p), mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0;
      const note = p.notes && !/^Cost ≈/.test(p.notes) ? p.notes : '';
      return `<tr><td data-l="Part"><div class="pname" title="${esc(p.name)}">${esc(p.name)}</div>
@@ -3495,6 +3515,7 @@ function partsBody() {
      <td class="small" data-l="Supplier">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
      <td class="small" style="white-space:nowrap" data-l="Purchased">${b ? `${fmtDs(b)}<div class="muted">${ago(Date.parse(b + 'T12:00'))}</div>` : ''}</td>
      <td class="num" data-l="Cost">${p.costEst ? `<span title="${esc(p.notes || 'Estimated: an Amazon order total split evenly over its items')}">≈ </span>` : ''}${money(num(p.cost))}</td>
+     ${cDeal ? (gu => { const d = gu && partDeal(p, gu); return `<td class="num" data-l="Charged">${d && d.charged ? money(d.charged) : ''}</td><td class="num" data-l="Profit">${d ? dealTxt(d) : ''}</td>`; })(usedUp(p) && partGiven(p)[0]) : ''}
      ${cPr ? `<td class="num" data-l="Price">${g ? '<span class="muted">—</span>' : num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td>` : ''}
      ${cMg ? `<td class="num" data-l="Margin">${num(p.price) && !g ? mg + '%' : ''}</td>` : ''}
      <td style="text-align:center;white-space:nowrap" data-l="In stock">${g ? `<span class="tag ${usedUp(p) ? 'green' : ''}">${usedUp(p) ? 'Given' : 'Used'}</span>` : `<button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}`}</td>
@@ -3615,9 +3636,9 @@ function partModal(id) {
   const custLink = (name, phone, label) => { const c = findCust(name, phone); return c ? `<a href="#" onclick="custModal(${js(c.key)});return false">${esc(label)}</a>` : esc(label); };
   modal(`🧩 ${esc(partWords(p.name).slice(0, 90))}`, `<div class="small muted" style="margin-top:-4px;margin-bottom:8px">${esc(kind)} · ${num(p.qty)} in stock${num(p.price) ? ' · ' + money(num(p.price)) : ''}${modelToks(p.name).length ? ' · fits: ' + esc(modelToks(p.name).slice(0, 6).join(', ')) : ''}</div>
     <div class="sec-h">🧾 Customers who got one (${uses.length})</div>
-    ${uses.length ? `<div class="tablewrap"><table class="t"><tr><th>When</th><th>Customer</th><th>Device</th><th>Ticket / invoice</th><th class="num">Charged</th><th></th></tr>${uses.map(u => `<tr><td data-l="When">${new Date(u.t).toLocaleDateString()}<div class="muted small">${ago(u.t)}</div></td>
+    ${uses.length ? `<div class="tablewrap"><table class="t"><tr><th>When</th><th>Customer</th><th>Device</th><th>Ticket / invoice</th><th class="num">Charged</th><th class="num">Cost</th><th class="num">Profit</th><th></th></tr>${uses.map(u => `<tr><td data-l="When">${new Date(u.t).toLocaleDateString()}<div class="muted small">${ago(u.t)}</div></td>
       <td data-l="Customer">${custLink(u.name, u.phone, u.name || fmtPhone(u.phone) || '—')}</td><td data-l="Device">${esc(u.dev)}<div class="muted small">${esc(String(u.what).slice(0, 60))}</div></td>
-      <td data-l="Ref">${u.tid ? `<a href="#" onclick="closeModal();editTicket('${u.tid}');return false">${esc(u.ref)}</a>` : `<a href="#" onclick="invModal(${js(u.eid)});return false">${esc(u.ref)}</a>`}</td><td class="num">${u.price ? money(u.price) : ''}</td>
+      <td data-l="Ref">${u.tid ? `<a href="#" onclick="closeModal();editTicket('${u.tid}');return false">${esc(u.ref)}</a>` : `<a href="#" onclick="invModal(${js(u.eid)});return false">${esc(u.ref)}</a>`}</td>${(d => `<td class="num" data-l="Charged">${d.charged ? money(d.charged) : ''}${u.confirmed && d.lines.length > 1 ? `<div><select class="inp" style="padding:1px 4px;font-size:11px;width:auto;max-width:170px" title="Which invoice line was this part?" onchange="partLine('${p.id}',${js(u.eid)},this.value)">${d.lines.map(x => `<option value="${x.i}" ${x.i === d.pick ? 'selected' : ''}>${esc(String(x.l.d).slice(0, 40))} · ${money(x.l.p * x.l.q)}</option>`).join('')}</select></div>` : ''}</td><td class="num" data-l="Cost">${d.cost ? (p.costEst ? '≈' : '') + money(d.cost) : ''}</td><td class="num" data-l="Profit">${u.sure ? dealTxt(d) : '<span class="muted small">confirm first</span>'}</td>`)(partDeal(p, u))}
       <td>${u.confirmed ? '<span class="tag green" title="You confirmed this invoice used this part">✓ Confirmed</span>' : u.sure ? '<span class="tag green" title="Taken from stock on this ticket">This part</span>' : `<span class="tag" title="Same kind of part (${esc(kind)}) for a device this part fits — from an older invoice">Likely</span> <button class="btn sm" onclick="confirmUse('${p.id}',${js(u.eid)})" title="Say whether this invoice used this part">✓ Was it this one?</button>`} ${partWarr(u.t)}</td></tr>`).join('')}</table></div>`
       : `<div class="muted small">Nobody yet. When you add this part to a ticket from stock, the customer shows here.</div>`}
     <div class="sec-h">🎯 Who could use this (${fits.length})</div>
@@ -3714,22 +3735,44 @@ function partToInvoice(pid, eid, key) {
   custModal(key); render();
   toast(`Linked to invoice ${e.invno || ''}${take ? ` — ${num(p.qty)} left in stock` : ''}.`, 'ok', [['Undo', () => { delete p.given[eid]; if (take) p.qty = num(p.qty) + 1; upsert('parts', p); PU = { key: '', m: {} }; PS = { key: '' }; custModal(key); render(); }]]);
 }
+/* 💲 Charged vs cost for a part a customer got (u = one of partUses(p)): cost = what you paid (the part's cost);
+   charged = the ticket's part line, else the invoice's part line (the one you picked, else the same kind of part, else its only part line).
+   No part line = bundled with labor (no part price to compare). */
+function invPartLines(e) { return e.lines.map((l, i) => ({ l, i })).filter(x => isPartLine(x.l.d)); }
+function partDeal(p, u) {
+  const cost = num(p.cost);
+  let charged = 0, lines = [], pick = -1;
+  if (u.tid) { const t = DB.tickets.find(x => x.id === u.tid); const x = t && (t.parts || []).find(y => y.invId === p.id || (y.order && DB.orders.some(o => o.id === y.order && o.invId === p.id))); charged = x ? num(x.price) : num(u.price); }
+  else if (u.eid) { const e = INV.find(x => x.id === u.eid);
+    if (e) { lines = invPartLines(e); const g = (p.given || {})[u.eid], kind = partKind(p.name);
+      const hit = g && g.line != null ? lines.find(x => x.i === +g.line) : lines.find(x => kind && partKind(x.l.d) === kind) || (lines.length === 1 && (!kind || !partKind(lines[0].l.d)) ? lines[0] : null);   // a line for another kind of part isn't this one
+      if (hit) { charged = hit.l.p * hit.l.q; pick = hit.i; } } }
+  return { cost, charged, profit: charged ? charged - cost : null, bundled: !charged, lines, pick };
+}
+const dealTxt = d => d.bundled ? `<span class="muted" title="No separate part line on that job — the part was billed with the labor">bundled with labor</span>` : `<b class="${d.profit >= 0 ? 'up' : 'down'}">${d.profit >= 0 ? '+' : '−'}${money(Math.abs(d.profit))}</b>${d.charged ? ` <span class="muted">(${Math.round(d.profit / d.charged * 100)}%)</span>` : ''}`;
+function partLine(pid, eid, i) {        // pick which invoice line was this part
+  const p = DB.parts.find(x => x.id === pid); if (!p) return;
+  p.given = { ...(p.given || {}), [eid]: { ...((p.given || {})[eid] || { at: nowISO(), stock: false }), line: +i } }; upsert('parts', p); PU = { key: '', m: {} }; partModal(pid);
+}
 function custParts(c) {         // the parts this customer got (tickets + invoice part lines) and parts in stock that fit their devices
   const rows = [];
-  for (const t of c.tix) for (const x of t.parts || []) if (x.desc && isPartLine(x.desc)) rows.push({ t: Date.parse(t.pickedUp || t.created) || 0, d: x.desc, p: num(x.price), dev: devName(t), ref: `<a href="#" onclick="closeModal();editTicket('${t.id}');return false">#${t.no}</a>` });
+  for (const t of c.tix) for (const x of t.parts || []) if (x.desc && isPartLine(x.desc)) rows.push({ t: Date.parse(t.pickedUp || t.created) || 0, d: x.desc, p: num(x.price), cost: num(x.cost) || num((DB.parts.find(y => y.id === x.invId) || {}).cost), pid: x.invId || '', dev: devName(t), ref: `<a href="#" onclick="closeModal();editTicket('${t.id}');return false">#${t.no}</a>` });
   // an invoice made from a ticket is skipped only when that ticket already listed its parts (else the invoice's part lines are the record)
   const tixInv = new Set(c.tix.filter(t => (t.parts || []).some(x => x.desc && isPartLine(x.desc))).map(t => String(t.invno || '')).filter(Boolean));
-  for (const e of c.inv) if (isRev(e) && !tixInv.has(String(e.invno))) for (const l of e.lines) if (isPartLine(l.d)) rows.push({ t: e.t, d: l.d, p: l.p * l.q, dev: devOfInv(e), ref: `<a href="#" onclick="invModal(${js(e.id)});return false">Inv ${esc(e.invno || '—')}</a>` });
-  rows.sort((a, b) => b.t - a.t);
-  // inventory parts you linked to one of their invoices (✓ confirmed, or ＋ Add a part below)
-  const ids = new Set(c.inv.map(e => e.id));
-  for (const p of DB.parts) for (const eid of Object.keys(p.given || {})) if (ids.has(eid)) { const e = c.inv.find(x => x.id === eid);
-    rows.push({ t: e.t, d: p.name, p: 0, dev: devOfInv(e), inv: true, pid: p.id, ref: `<a href="#" onclick="invModal(${js(e.id)});return false">Inv ${esc(e.invno || '—')}</a>` }); }
+  // inventory parts linked to one of their invoices: their cost goes on the invoice line they were (partDeal), else a row of their own
+  const ids = new Set(c.inv.map(e => e.id)), byLine = {}, extra = [];
+  for (const p of DB.parts) for (const eid of Object.keys(p.given || {})) if (ids.has(eid)) { const d = partDeal(p, { eid, sure: true }); if (d.pick >= 0 && !byLine[eid + ':' + d.pick]) byLine[eid + ':' + d.pick] = { p, d }; else extra.push({ p, eid }); }
+  const iref = e => `<a href="#" onclick="invModal(${js(e.id)});return false">Inv ${esc(e.invno || '—')}</a>`;
+  for (const e of c.inv) if (isRev(e) && !tixInv.has(String(e.invno))) e.lines.forEach((l, i) => { if (!isPartLine(l.d)) return; const g = byLine[e.id + ':' + i];
+    if (g) g.used = true; rows.push({ t: e.t, d: g ? g.p.name : l.d, p: l.p * l.q, cost: g ? g.d.cost : 0, pid: g ? g.p.id : '', dev: devOfInv(e), ref: iref(e) }); });
+  // linked to an invoice whose lines aren't listed here (made from a ticket that lists its own parts): still show it, with its price
+  for (const [k, g] of Object.entries(byLine)) if (!g.used) { const e = c.inv.find(x => x.id === k.split(':')[0]); rows.push({ t: e.t, d: g.p.name, p: g.d.charged, cost: g.d.cost, pid: g.p.id, dev: devOfInv(e), ref: iref(e) }); }
+  for (const { p, eid } of extra) { const e = c.inv.find(x => x.id === eid); rows.push({ t: e.t, d: p.name, p: 0, cost: num(p.cost), pid: p.id, bundled: true, dev: devOfInv(e), ref: iref(e) }); }
   rows.sort((a, b) => b.t - a.t);
   const devs = [...c.inv.map(devOfInv), ...c.tix.map(devName)].filter(Boolean);
   const stock = DB.parts.filter(p => num(p.qty) > 0 && devs.some(d => partFitsDev(p, d)));
   return `<div class="sec-h" style="display:flex;align-items:center;gap:8px">🧩 Parts (${rows.length})<span class="grow"></span><button class="btn sm" onclick="custAddPart(${js(c.key)})" title="Pick a part from Inventory (eBay / Amazon purchases included) and say which job it went to">＋ Add a part</button></div>
-    ${rows.length ? `<div class="tablewrap"><table class="t">${rows.map(r => `<tr><td data-l="When">${new Date(r.t).toLocaleDateString()}<div class="muted small">${ago(r.t)}</div></td><td data-l="Part">${r.pid ? `<a href="#" onclick="partModal('${r.pid}');return false">${esc(partWords(r.d).slice(0, 90))}</a> <span class="tag blue" title="Linked from Inventory">📦 inventory</span>` : esc(r.d.replace(/^\s*parts?\s*[–—-]\s*/i, ''))}<div class="muted small">${esc(r.dev)}</div></td><td data-l="Ref">${r.ref}</td><td class="num">${r.p ? money(r.p) : ''}</td><td>${partWarr(r.t)}</td></tr>`).join('')}</table></div>` : ''}
+    ${rows.length ? `<div class="tablewrap"><table class="t">${rows.map(r => `<tr><td data-l="When">${new Date(r.t).toLocaleDateString()}<div class="muted small">${ago(r.t)}</div></td><td data-l="Part">${r.pid ? `<a href="#" onclick="partModal('${r.pid}');return false">${esc(partWords(r.d).slice(0, 90))}</a> <span class="tag blue" title="Linked from Inventory">📦 inventory</span>` : esc(r.d.replace(/^\s*parts?\s*[–—-]\s*/i, ''))}<div class="muted small">${esc(r.dev)}</div></td><td data-l="Ref">${r.ref}</td><td class="num" data-l="Charged">${r.p ? money(r.p) : ''}${r.cost ? `<div class="small muted">cost ${money(r.cost)}</div>` : ''}</td><td class="num" data-l="Profit">${r.cost ? dealTxt({ charged: r.p, cost: r.cost, profit: r.p ? r.p - r.cost : null, bundled: !r.p }) : ''}</td><td>${partWarr(r.t)}</td></tr>`).join('')}</table></div>` : ''}
     ${stock.length ? `<div class="small" style="margin-top:6px"><b>In stock that fits their device:</b> ${stock.map(p => `<a href="#" class="tag blue" onclick="partModal('${p.id}');return false">${esc(partWords(p.name).slice(0, 60))}</a>`).join(' ')}</div>` : ''}`;
 }
 /* ---- eBay (for buying parts): search links only; eBay has no Claude connector and its API needs a server ---- */
