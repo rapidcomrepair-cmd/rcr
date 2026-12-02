@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261202-073948">
+<meta name="rcr-build" content="20261202-074218">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796218676275">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796218902780">
 </head>
 <body>
 <div id="app">
@@ -3503,7 +3503,7 @@ function partsBody() {
   const status = p => {
     const gv = usedUp(p) && partGiven(p)[0];
     if (gv) return `✅ Given to <b>${esc(gv.name || fmtPhone(gv.phone) || '—')}</b> · ${ref(gv)} · ${new Date(gv.t).toLocaleDateString()}`;
-    if (usedUnknown(p)) { const lk = partUses(p).find(u => !u.sure);
+    if (usedUnknown(p)) { const us = partUses(p), lk = us.find(u => !u.sure && u.model) || us.find(u => !u.sure);
       return lk ? `🤔 Likely <b>${esc(lk.name || fmtPhone(lk.phone) || '—')}</b> · ${esc(lk.ref)} <button class="btn sm" onclick="confirmUse('${p.id}',${js(lk.eid)})">✓ Was it?</button>` : `Used · <a href="#" onclick="useOnTicket('${p.id}');return false">Pick the ticket…</a>`; }
     return '';
   };
@@ -3603,15 +3603,26 @@ function partUses(p) {          // customers who got this part (ticket = certain
     if (t.invno) seenInv.add(String(t.invno));
     out.push({ sure: true, name: t.name, phone: t.phone, dev: devName(t), t: Date.parse(t.pickedUp || t.created) || 0, ref: '#' + t.no, tid: t.id, price: num((ps[0] || {}).price), what: (ps[0] || {}).desc || ord.part });
   }
-  if (kind) for (const e of INV) {
+  // invoices: linked by hand (✓ / ＋ Add a part) = sure; else Likely when a part line names the same model ("5600X", "3500X")
+  // around when it was bought (3 days before to 4 months after), or is the same kind of part for a device it fits
+  const toks = modelToks(p.name + ' ' + (p.sku || '')), b = partBought(p), bt = b ? Date.parse(b + 'T00:00') : 0;
+  const inWin = e => !bt || (e.t >= bt - 3 * 864e5 && e.t <= bt + 120 * 864e5);
+  for (const e of INV) {
     if (!isRev(e) || seenInv.has(String(e.invno)) || (p.notGiven || {})[e.id]) continue;
-    const dev = devOfInv(e); if (!dev || !partFitsDev(p, dev)) continue;
-    const l = e.lines.find(l => isPartLine(l.d) && partKind(l.d) === kind); if (!l) continue;
     const ok = (p.given || {})[e.id];
-    out.push({ sure: !!ok, confirmed: !!ok, name: nameFor(e), phone: e.phone, dev, t: e.t, ref: 'Inv ' + (e.invno || '—'), eid: e.id, price: l.p * l.q, what: l.d });
+    let l = null, model = false;
+    // a known kind of part (fan, battery, screen…) only matches a line of the same kind: a GPU fan names its card, a MacBook battery its model;
+    // a line with no clear kind still counts for boards, drives and RAM ("Part – ASUS Prime B360M-A")
+    const kindOk = x => { const k = partKind(x.d); return !kind || k === kind || (!k && ['board', 'drive', 'ram'].includes(kind)); };
+    if (toks.length && (ok || inWin(e))) { l = e.lines.find(x => isPartLine(x.d) && kindOk(x) && lineToks(x.d).some(t => toks.includes(t))); model = !!l; }
+    if (!l && kind) { const dev = devOfInv(e); if (dev && partFitsDev(p, dev)) l = e.lines.find(x => isPartLine(x.d) && partKind(x.d) === kind); }
+    if (!l && !ok) continue;
+    out.push({ sure: !!ok, confirmed: !!ok, model, name: nameFor(e), phone: e.phone, dev: devOfInv(e), t: e.t, ref: 'Inv ' + (e.invno || '—'), eid: e.id, price: l ? l.p * l.q : 0, what: l ? l.d : p.name });
   }
   return PU.m[p.id] = out.sort((a, b) => b.t - a.t);
 }
+const LTK = new Map();          // model tokens of an invoice line, remembered (the same lines are checked for every part)
+function lineToks(d) { let v = LTK.get(d); if (!v) { v = modelToks(d); if (LTK.size > 20000) LTK.clear(); LTK.set(d, v); } return v; }
 function partFits(p) {          // past customers with a device this part fits, newest visit first
   const out = [];
   for (const c of customers()) {
