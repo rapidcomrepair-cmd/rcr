@@ -432,7 +432,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-203755">
+<meta name="rcr-build" content="20261201-204825">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -440,7 +440,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796179021401">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796179624749">
 </head>
 <body>
 <div id="app">
@@ -3708,7 +3708,7 @@ function vOrders() {
   const openO = DB.orders.filter(o => !['received', 'cancelled'].includes(o.status));
   return `<div class="grid kpis">${kpi('Open orders', openO.length, money0(sum(openO, o => num(o.cost) * (num(o.qty) || 1))) + ' on order', '')}${kpi('Late', openO.filter(o => o.eta && o.eta < today()).length, 'past ETA', '', openO.some(o => o.eta && o.eta < today()) ? 'alert' : '')}
     ${kpi('Arriving today', openO.filter(o => o.eta === today()).length, '', '')}${kpi('Tickets waiting on parts', DB.tickets.filter(t => t.status === 'parts').length, '', "ui.tMode='list';ui.tFilter='parts';go('tickets')")}</div>
-   <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="GM.view='gmail';gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending(GM.list).length ? ` <span class="tag blue">${gmPending(GM.list).length} new</span>` : ''}</button>` : ''}<button class="btn desk-only" title="Uses the eBay → RCR button in Chrome" onclick="GM.view='ebay';gmPending().length ? gmailList() : ebayGet()">🛒 Get eBay purchases${gmPending(EB.list).length ? ` <span class="tag blue">${gmPending(EB.list).length} new</span>` : ''}</button><button class="btn" onclick="editOrder()">+ New order</button><button class="btn" title="Past Amazon purchases from an order-history spreadsheet" onclick="amzFileStart()">📄 Amazon order file</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
+   <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="GM.view='gmail';gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending(GM.list).length ? ` <span class="tag blue">${gmPending(GM.list).length} new</span>` : ''}</button>` : ''}<button class="btn desk-only" title="Uses the eBay → RCR button in Chrome" onclick="GM.view='ebay';gmPending().length ? gmailList() : ebayGet()">🛒 Get eBay purchases${gmPending(EB.list).length ? ` <span class="tag blue">${gmPending(EB.list).length} new</span>` : ''}</button><button class="btn" onclick="editOrder()">+ New order</button><button class="btn" title="Past Amazon purchases from an order-history spreadsheet" onclick="amzFileStart()">📄 Purchase files</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
    ${list.length ? `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Supplier</th><th>For</th><th>Ordered</th><th>ETA</th><th>Tracking</th><th class="num">Cost</th><th>Status</th><th></th></tr>
    ${list.map(o => `<tr><td><b>${esc(o.part)}</b>${num(o.qty) > 1 ? ` ×${num(o.qty)}` : ''}${o.notes ? `<div class="muted small">${esc(o.notes)}</div>` : ''}</td><td>${o.url ? `<a target="_blank" href="${esc(o.url)}">${esc(o.supplier || 'link')}</a>` : isEbay(o.supplier) ? `<a target="_blank" href="${EBAY_ORDERS}" title="Opens your eBay purchase history">${esc(o.supplier)} ↗</a>` : esc(o.supplier || '')}${o.orderNo ?`<div class="muted small">Order ${esc(o.orderNo)}</div>` : ''}</td>
     <td class="small">${o.ticketId ? `<a href="#" onclick="editTicket('${o.ticketId}');return false">${ticketRef(o.ticketId)}</a>` : o.addToStock ? 'Stock' : (g => g ? `<span class="muted">Maybe #${g.no} ${esc(g.name || '')}?</span>` : '')(guessTicket(o.part))} <button class="btn sm" title="Which ticket is this part for (or stock)?" onclick="assignOrder('${o.id}')">${o.ticketId || o.addToStock ? '✎' : '🔗 Assign'}</button></td><td class="small">${fmtDs(o.ordered)}</td>
@@ -4182,21 +4182,62 @@ function amzItems(P, lines) {
    pre-ticked. Ticked orders go in as past parts already used (Inventory at 0 with date + cost) and received Parts Orders.
    The file has no per-item prices: a several-item order's total is split evenly (marked ≈). ---- */
 const AMZ_FILE = 'Invoice/2026 Bank Statements/RCR Amazon Transactions.csv';
-const AMZ_PART = /\b(laptop|notebook|macbook|imac|chromebook|thinkpad|elitebook|probook|inspiron|latitude|xps|alienware|pavilion|envy|ideapad|vivobook|zenbook|desktop|pc|computer|motherboard|mainboard|logic ?board|cpu|processor|ryzen|intel core|core i[3579]|gpu|graphics card|geforce|rtx|gtx|radeon|ssd|nvme|m\.2|hdd|hard drive|sata|ddr[2345]|so-?dimm|udimm|ram|memory|lcd|oled|screen|display|digitizer|touch ?screen|keyboard|palm ?rest|touch ?pad|trackpad|battery|batteries|charger|ac adapter|power (supply|adapter|jack|cord)|psu|dc jack|dc in|charging port|hinges?|fans?|cooler|cooling|aio|heat ?sink|thermal|cmos|cable|usb|hdmi|displayport|ethernet|router|switch|wi-?fi|access point|network|adapter|dock|docking|enclosure|atx|pcie|bios|windows 1[01]|monitor|mouse|webcam|printer|toner|ink|screwdriver|ifixit|anti-?static|solder(ing)?|flux|spudger|isopropyl|compressed air|bezel|back cover|bottom case|speaker|io board|daughter ?board|antenna|ribbon|flex)\b/i;
+const AMZ_PART = /\b(laptop|notebook|macbook|imac|chromebook|thinkpad|elitebook|probook|inspiron|latitude|xps|alienware|pavilion|envy|ideapad|vivobook|zenbook|desktop|pc|computer|motherboard|mainboard|logic ?board|cpu|processor|ryzen|intel core|core i[3579]|gpu|graphics card|geforce|rtx|gtx|radeon|ssd|nvme|m\.2|hdd|hard drive|sata|ddr[2345]|so-?dimm|udimm|ram|memory|lcd|oled|screen|display|digitizer|touch ?screen|keyboard|palm ?rest|touch ?pad|trackpad|battery|batteries|charger|ac adapter|power (supply|adapter|jack|cord)|psu|dc jack|dc in|charging port|hinges?|fans?|cooler|cooling|aio|heat ?sink|thermal|cmos|cable|usb|hdmi|displayport|ethernet|router|switch|wi-?fi|access point|network|adapter|dock|docking|enclosure|atx|pcie|bios|windows 1[01]|monitor|mouse|webcam|printer|toner|ink|screwdriver|ifixit|anti-?static|solder(ing)?|flux|spudger|isopropyl|compressed air|bezel|back cover|bottom case|speaker|io board|daughter ?board|antenna|ribbon|flex|fru|panel|b1\d{2}[a-z]{3}\w*|nv1\d{2}\w*|lp1\d{2}\w*|n1\d{2}[a-z]{3}\w*|ltn\d{3}\w*)\b/i;
 let AF = null;      // { file, orders: [...], show: {...} }
+const EBAY_FILE = 'Invoice/2026 Bank Statements/RCR eBay Transactions.xlsx';
+async function purchFileAt(path, bin) {        // a file in the connected RCR folder, or null
+  try { if (!folder || !folderOK) return null; const parts = path.split('/'), name = parts.pop(); const f = await (await (await getDir(folder, parts.join('/'), false)).getFileHandle(name)).getFile(); return bin ? await f.arrayBuffer() : await f.text(); }
+  catch (e) { return null; }
+}
 async function amzFileStart() {
   document.body.classList.remove('navopen');
-  let found = '';
-  try { if (folder && folderOK) { const parts = AMZ_FILE.split('/'), name = parts.pop(); const d = await getDir(folder, parts.join('/'), false); const t = await readText(d, name); if (t) { AF = amzFileParse(t.replace(/^﻿/, ''), name); found = name; } } } catch (e) { }
-  if (found) return amzFileReview();
-  modal('📥 Import Amazon order file', `<p>Reads an Amazon order-history spreadsheet (CSV) and adds your past parts purchases. You tick which orders are the shop's before anything is saved.</p>
-    <p class="small muted">Put the file in <b>RCR › ${esc(AMZ_FILE.split('/').slice(0, -1).join(' › '))}</b> named <b>${esc(AMZ_FILE.split('/').pop())}</b> and it's picked up by itself, or choose it here.</p>
-    <label class="btn pri">📄 Choose Amazon CSV file<input type="file" accept=".csv,text/csv" hidden onchange="amzFileFile(this)"></label>`, `<button class="btn" onclick="closeModal()">Close</button>`);
+  const [amz, eb] = await Promise.all([purchFileAt(AMZ_FILE), purchFileAt(EBAY_FILE, true)]);
+  const dir = AMZ_FILE.split('/').slice(0, -1).join(' › ');
+  modal('📄 Import a purchase file', `<p>Adds past parts purchases from an order-history file. You tick which orders are the shop's before anything is saved, and orders already in Parts Orders are skipped.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${amz ? `<button class="btn pri" onclick="purchOpen('amazon')">📦 Amazon — ${esc(AMZ_FILE.split('/').pop())}</button>` : ''}${eb ? `<button class="btn pri" onclick="purchOpen('ebay')">🛒 eBay — ${esc(EBAY_FILE.split('/').pop())}</button>` : ''}
+      <label class="btn">📄 Choose another file<input type="file" accept=".csv,.xlsx,text/csv" hidden onchange="amzFileFile(this)"></label></div>
+    <p class="small muted" style="margin-top:10px">Files are picked up by themselves from <b>RCR › ${esc(dir)}</b>: <b>${esc(AMZ_FILE.split('/').pop())}</b> (Amazon order history, CSV) and <b>${esc(EBAY_FILE.split('/').pop())}</b> (eBay purchase history).</p>`,
+    `<button class="btn" onclick="closeModal()">Close</button>`);
+  PURCH = { amz, eb };
+}
+let PURCH = {};
+async function purchOpen(which) {
+  try { AF = which === 'ebay' ? await ebayFileParse(PURCH.eb, EBAY_FILE.split('/').pop()) : amzFileParse(String(PURCH.amz).replace(/^﻿/, ''), AMZ_FILE.split('/').pop()); }
+  catch (e) { return toast(e.message, 'err'); }
+  amzFileReview();
 }
 async function amzFileFile(input) {
   const file = input.files[0]; input.value = ''; if (!file) return;
-  try { AF = amzFileParse((await file.text()).replace(/^﻿/, ''), file.name); } catch (e) { return toast(e.message, 'err'); }
+  try { AF = /\.xlsx$/i.test(file.name) ? await ebayFileParse(await file.arrayBuffer(), file.name) : amzFileParse((await file.text()).replace(/^﻿/, ''), file.name); } catch (e) { return toast(e.message, 'err'); }
   amzFileReview();
+}
+// eBay purchase history (xlsx): one row per item — OrderNumber, OrderDate ("Dec 01, 2026"), ItemID, Seller, ItemName, ItemPrice, Quantity,
+// OrderTotal ("US $68.18"; $0.00 = cancelled or refunded), Order Details link. ItemPrice is sometimes the line total for qty > 1.
+async function ebayFileParse(buf, file) {
+  const S = await readXlsx(buf), rows = Object.values(S)[0] || [];
+  const hi = rows.findIndex(r => r && r.some(c => /^order ?number$/i.test(String(c ?? '').trim()))); if (hi < 0) throw new Error("That doesn't look like an eBay purchase file (no OrderNumber column).");
+  const H = rows[hi].map(h => String(h ?? '').trim().toLowerCase().replace(/\s+/g, '')), col = n => H.indexOf(n);
+  const c = { no: col('ordernumber'), date: col('orderdate'), item: col('itemid'), seller: col('seller'), name: col('itemname'), price: col('itemprice'), qty: col('quantity'), total: col('ordertotal'), url: col('orderdetails') };
+  const have = new Set(DB.orders.map(o => o.orderNo).filter(Boolean));
+  const ymd = v => { const d = typeof v === 'number' ? xlDate(v) : new Date(String(v)); return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const byNo = {};
+  for (const r of rows.slice(hi + 1)) {
+    const g = k => c[k] >= 0 ? r[c[k]] : '', no = String(g('no') || '').trim(); if (!no) continue;
+    const qty = num(g('qty')) || 1, price = num(String(g('price')).replace(/[^\d.]/g, '')), total = num(String(g('total')).replace(/[^\d.]/g, ''));
+    // what one unit cost: the price is a line total when it equals the order total; a lower total = a discount or partial refund
+    const unit = !total ? (qty > 1 && price > 0 ? price / qty : price) : Math.abs(price - total) < 0.02 ? price / qty : Math.abs(price * qty - total) < 0.02 ? price : total / qty;
+    const o = byNo[no] = byNo[no] || { no, sup: 'eBay', url: String(g('url') || ''), date: ymd(g('date')), to: '', card: '', total: 0, list: 0, refund: 0, items: [], lines: [] };
+    o.total += total; o.list += qty > 1 && price >= total - 0.02 ? price : price * qty;      // with qty > 1 a price at or above the total is the line total
+    const title = String(g('name') || '').trim(), id = String(g('item') || '').trim();
+    o.items.push(title); o.lines.push({ title, qty, cost: unit, link: id ? 'https://www.ebay.com/itm/' + id : '', seller: String(g('seller') || '') });
+  }
+  const orders = Object.values(byNo).map(o => {
+    o.total = Math.round(o.total * 100) / 100; o.less = o.total && o.total < o.list - 0.5 ? o.list - o.total : 0;
+    o.part = o.items.some(t => AMZ_PART.test(t));
+    o.why = have.has(o.no) ? 'have' : !o.total ? 'nocharge' : !o.part ? 'notpart' : daysSince(o.date) <= 14 ? 'recent' : 'shop';
+    o.on = o.why === 'shop'; return o;
+  }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return { file, sup: 'eBay', me: '', orders, show: { shop: true, notpart: false, returned: false, nocharge: false, recent: true, other: false, have: false } };
 }
 function amzFileParse(text, file) {
   const rows = parseCSV(text); if (rows.length < 2) throw new Error('That file has no rows.');
@@ -4216,12 +4257,12 @@ function amzFileParse(text, file) {
     o.on = o.why === 'shop';
     return o;
   }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  return { file, me, orders, show: { shop: true, notpart: false, returned: false, nocharge: false, recent: true, other: false, have: false } };
+  return { file, sup: 'Amazon', me, orders, show: { shop: true, notpart: false, returned: false, nocharge: false, recent: true, other: false, have: false } };
 }
 // the account owner = the name most orders were shipped to (the others are family)
 function amzMe(names) { const m = {}; names.filter(Boolean).forEach(n => m[n] = (m[n] || 0) + 1); return (Object.entries(m).sort((a, b) => b[1] - a[1])[0] || [''])[0]; }
 const AF_GROUPS = [['shop', '🧩 Computer parts', 'pre-ticked'], ['recent', '🕒 Last 2 weeks', 'probably still coming in through Gmail or the add-on — tick if you want them now'], ['notpart', '🏠 Doesn\'t look like a part', 'unticked'],
-  ['returned', '↩ Returned / refunded', 'unticked'], ['nocharge', '∅ No charge (cancelled or a replacement)', 'unticked'], ['other', '👪 Shipped to someone else', 'hidden — family orders'], ['have', '✓ Already in Parts Orders', 'skipped']];
+  ['returned', '↩ Returned / refunded', 'unticked'], ['nocharge', '∅ No charge (cancelled, refunded or a replacement)', 'unticked'], ['other', '👪 Shipped to someone else', 'hidden — family orders'], ['have', '✓ Already in Parts Orders', 'skipped']];
 const afTitle = t => { const a = String(t).split(' | ')[0].trim(); return (a.length >= 20 ? a : String(t)).slice(0, 160); };
 // short display name for an Amazon title ("Patriot P210 256GB SATA 3 2.5 Inch SSD - …, …" → up to the first separator)
 const afShort = t => { const f = afTitle(t), cut = f.split(/\s[|–—-]\s|,\s|\s\(/)[0].trim(); const x = cut.length >= 18 ? cut : f; return x.length > 70 ? x.slice(0, 68).trim() + '…' : x; };
@@ -4231,7 +4272,10 @@ function amzFileReview() {
   const cards = {}; A.orders.filter(o => o.why === 'shop').forEach(o => cards[o.card] = (cards[o.card] || 0) + 1);
   const usual = (Object.entries(cards).sort((a, b) => b[1] - a[1])[0] || [''])[0];
   const row = (o, k) => { const i = A.orders.indexOf(o), extra = [];
-    if (o.items.length > 1) extra.push(`${o.items.length} items · cost split evenly ≈`);
+    if (o.items.length > 1 && !o.lines) extra.push(`${o.items.length} items · cost split evenly ≈`);
+    if (o.lines) o.lines.filter(l => l.qty > 1).forEach(l => extra.push(`qty ${l.qty} · ${money(l.cost)} each`));
+    if (o.less) extra.push(`<span class="down">paid ${money(o.less)} less than listed (discount or partial refund)</span>`);
+    if (o.why === 'nocharge' && o.list) extra.push(`listed ${money(o.list)}`);
     if (o.refund) extra.push(`<span class="down">refund ${money(o.refund)}</span>`);
     if (o.to && o.to !== A.me) extra.push('to ' + esc(o.to));
     if (o.card && o.card !== usual) extra.push(esc(o.card));
@@ -4242,7 +4286,7 @@ function amzFileReview() {
   const group = ([k, l, note]) => { const L = A.orders.filter(o => o.why === k); let mon = '';
     return `<div class="afg"><div class="afgh"><b>${l}</b> <span class="muted">${L.length}</span><span class="small muted afnote">${esc(note)}</span><span class="grow"></span>${k !== 'have' ? `<button class="btn sm" onclick="amzFileAll('${k}',true)">All</button><button class="btn sm" onclick="amzFileAll('${k}',false)">None</button>` : ''}</div>
       ${L.map(o => { const m = (o.date || '').slice(0, 7), h = m !== mon ? (mon = m, `<div class="afmon">${m ? new Date(m + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'No date'}</div>`) : ''; return h + row(o, k); }).join('')}</div>`; };
-  modal(`📥 Amazon order file`, `<p class="small muted" style="margin:0 0 8px">${esc(A.file)} · ${plural(A.orders.length, 'order')}${A.me ? ` · shipped to ${esc(A.me)}` : ''}. Tick the shop's orders: each item goes into <b>Inventory at 0</b> (already used) with its date and cost. Nothing is added to stock.</p>
+  modal(`📥 ${esc(A.sup || 'Amazon')} purchase file`, `<p class="small muted" style="margin:0 0 8px">${esc(A.file)} · ${plural(A.orders.length, 'order')}${A.me ? ` · shipped to ${esc(A.me)}` : ''}. Tick the shop's orders: each item goes into <b>Inventory at 0</b> (already used) with its date and cost. Nothing is added to stock.</p>
     <div class="dstrip chips-row">${AF_GROUPS.filter(([k]) => cnt(k)).map(([k, l]) => `<button class="chipbtn ${A.show[k] ? 'on' : ''}" onclick="AF.show['${k}']=!AF.show['${k}'];amzFileReview()">${l} <b>${cnt(k)}</b></button>`).join('')}</div>
     <div id="aflist">${AF_GROUPS.filter(([k]) => A.show[k] && cnt(k)).map(group).join('') || '<div class="muted small">Nothing in the groups shown. Tap a group above to show it.</div>'}</div>`,
     `<span class="small" id="aftot"></span><span class="grow"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="amzFileSave()">Import</button>`, true);
@@ -4260,25 +4304,27 @@ function amzFileTot() {
 function amzFileSave() {
   const on = AF.orders.filter(o => o.on && o.why !== 'have'); if (!on.length) return toast('Tick at least one order.', 'err');
   const items = sum(on, o => o.items.length);
-  if (!confirm(`Import ${plural(items, 'part')} from ${plural(on.length, 'Amazon order')} as parts you've already used?\n\nThey go into Inventory at 0 (with date and cost) and into Parts Orders as received. Nothing goes into stock.`)) return;
+  const SUP = AF.sup || 'Amazon';
+  if (!confirm(`Import ${plural(items, 'part')} from ${plural(on.length, SUP + ' order')} as parts you've already used?\n\nThey go into Inventory at 0 (with date and cost) and into Parts Orders as received. Nothing goes into stock.`)) return;
   let n = 0;
   for (const o of on) {
-    const paid = Math.max(0, o.total - (o.refund || 0)), each = o.items.length ? paid / o.items.length : 0, est = o.items.length > 1;
-    for (const t of o.items) {
-      const name = afTitle(t);
+    const paid = Math.max(0, o.total - (o.refund || 0)), est = !o.lines && o.items.length > 1;
+    const lines = o.lines || o.items.map(t => ({ title: t, qty: 1, cost: o.items.length ? paid / o.items.length : 0, link: '' }));
+    for (const L of lines) {
+      const name = afTitle(L.title), each = L.cost;
       let p = DB.parts.find(x => x.name.toLowerCase() === name.toLowerCase());
-      if (!p) p = { id: uid(), name, qty: 0, min: 0, cost: each ? each.toFixed(2) : '', supplier: 'Amazon', url: o.url || '' };
+      if (!p) p = { id: uid(), name, qty: 0, min: 0, cost: each ? each.toFixed(2) : '', supplier: SUP, url: L.link || o.url || '' };
       p.used = true; p.min = 0; if (est && !p.costEst) p.costEst = true; if (o.date && (!p.bought || o.date > p.bought)) p.bought = o.date;
       if (est) p.notes = p.notes || `Cost ≈ (Amazon order of ${o.items.length} items, total split evenly${o.refund ? `; ${money(o.refund)} of it was refunded, maybe one item returned — check` : ''})`;
       upsert('parts', p);
-      upsert('orders', { id: uid(), part: name, supplier: 'Amazon', orderNo: o.no, qty: 1, cost: each ? each.toFixed(2) : '', ordered: o.date, status: 'received', receivedOn: o.date, url: o.url || '', ticketId: '', addToStock: false, invId: p.id,
-        notes: `Imported from the Amazon order file${est ? ' (cost ≈: order total split over ' + o.items.length + ' items)' : ''}${o.refund ? ' · partly refunded ' + money(o.refund) : ''}` });
+      upsert('orders', { id: uid(), part: name, supplier: SUP, orderNo: o.no, qty: L.qty || 1, cost: each ? each.toFixed(2) : '', ordered: o.date, status: 'received', receivedOn: o.date, url: o.url || L.link || '', ticketId: '', addToStock: false, invId: p.id,
+        notes: `Imported from the ${SUP} ${SUP === 'Amazon' ? 'order' : 'purchase'} file${est ? ' (cost ≈: order total split over ' + o.items.length + ' items)' : ''}${o.refund ? ' · partly refunded ' + money(o.refund) : ''}${o.less ? ' · paid ' + money(o.less) + ' less than listed' : ''}${L.seller ? ' · seller ' + L.seller : ''}` });
       n++;
     }
     o.why = 'have'; o.on = false;
   }
   closeModal(true); render();
-  toast(`Imported ${plural(n, 'past part')} from ${plural(on.length, 'Amazon order')}.`, 'ok', [['See them', () => { ui.pTab = 'used'; go('inventory'); }]]);
+  toast(`Imported ${plural(n, 'past part')} from ${plural(on.length, SUP + ' order')}.`, 'ok', [['See them', () => { ui.pTab = 'used'; go('inventory'); }]]);
 }
 function ebayGet() {          // 🛒 Get eBay purchases: open the purchases page (the add-on does the rest), or explain the one-time setup
   if (ebayExt()) { window.open(EBAY_ORDERS, '_blank'); return toast('On the eBay page, click the RCR button in Chrome\'s toolbar (top right) to send the purchases here.'); }
