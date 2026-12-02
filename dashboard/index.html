@@ -424,7 +424,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-180455">
+<meta name="rcr-build" content="20261201-183023">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -432,7 +432,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796169872427">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796171342398">
 </head>
 <body>
 <div id="app">
@@ -1636,7 +1636,7 @@ function partTot() { const ps = tmp.parts || [], pr = sum(ps, p => num(p.price))
 function addPart() {
   const v = $('#padd').value.trim(); if (!v) return;
   const inv = DB.parts.find(p => p.name.toLowerCase() === v.toLowerCase());
-  (tmp.parts = tmp.parts || []).push(inv ? { desc: inv.name, cost: inv.cost || '', price: inv.price || '', invId: inv.id, fresh: true } : { desc: v, cost: '', price: /^labor/i.test(v) ? '' : '' });
+  (tmp.parts = tmp.parts || []).push(inv ? { desc: inv.name, cost: inv.cost || '', price: num(inv.price) ? inv.price : partCharge(inv.cost) ? partCharge(inv.cost).toFixed(2) : '', ...(num(inv.price) ? {} : { pa: true }), invId: inv.id, fresh: true } : { desc: v, cost: '', price: /^labor/i.test(v) ? '' : '' });
   if (inv && num(inv.qty) <= 0) toast(`"${inv.name}" shows 0 in stock.`, 'err');
   $('#padd').value = ''; modalDirty = true; drawParts();
 }
@@ -3381,7 +3381,7 @@ function vInventory() {
   const cats = [...new Set(ps.map(p => p.cat).filter(Boolean))].sort();
   return `<div class="grid kpis">${kpi('Items', ps.length, cats.length + ' categories', '')}${kpi('Units in stock', sum(ps, p => Math.max(0, num(p.qty))), '', '')}
     ${kpi('Stock value (cost)', money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.cost))), 'retail ' + money0(sum(ps, p => Math.max(0, num(p.qty)) * num(p.price))), '')}${kpi('Low / out of stock', low.length, low.length ? 'click to show' : 'all stocked', "ui.pLow=!ui.pLow;render()", low.length ? 'alert' : 'good')}</div>
-   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button><input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;$('#plist').innerHTML=partsBody()">
+   <div class="toolbar"><button class="btn pri" onclick="editPart()">+ Add part</button>${ps.some(p => !num(p.price) && partCharge(p.cost)) ? `<button class="btn" onclick="fillPrices()" title="Sets each blank price from your price sheet, by the part's cost">💲 Fill ${plural(ps.filter(p => !num(p.price) && partCharge(p.cost)).length, 'blank price')} from price sheet</button>` : ''}<input type="search" placeholder="Search parts, SKU, supplier…" value="${esc(ui.pq)}" oninput="ui.pq=this.value;$('#plist').innerHTML=partsBody()">
     <label class="row small"><input type="checkbox" ${ui.pLow ? 'checked' : ''} onchange="ui.pLow=this.checked;$('#plist').innerHTML=partsBody()"> Low stock only</label></div><div id="plist">${partsBody()}</div>`;
 }
 function partsBody() {
@@ -3390,9 +3390,14 @@ function partsBody() {
   if (!list.length) return `<div class="card empty">${DB.parts.length ? 'No parts match.' : 'No parts yet. Add the SSDs, RAM, batteries, chargers and screens you keep on the shelf, with a minimum so you get a low-stock alert.'}</div>`;
   return `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Category</th><th>SKU</th><th>Location</th><th>Supplier</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Margin</th><th style="text-align:center">In stock</th><th></th></tr>
    ${list.map(p => { const lowp = num(p.qty) <= num(p.min); const mg = num(p.price) ? Math.round((num(p.price) - num(p.cost)) / num(p.price) * 100) : 0; return `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}<div>${partStats(p)}</div></td><td>${esc(p.cat || '')}</td><td class="small">${esc(p.sku || '')}</td><td class="small">${esc(p.loc || '')}</td><td class="small">${p.url ? `<a target="_blank" href="${esc(p.url)}">${esc(p.supplier || 'link')}</a>` : esc(p.supplier || '')}</td>
-   <td class="num">${money(num(p.cost))}</td><td class="num">${money(num(p.price))}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
+   <td class="num">${money(num(p.cost))}</td><td class="num">${num(p.price) ? money(num(p.price)) : partCharge(p.cost) ? `<span class="muted" title="From your price sheet for a ${money(num(p.cost))} cost — not saved on the part yet">${money(partCharge(p.cost))}</span><div class="small muted">price sheet</div>` : money(0)}</td><td class="num">${num(p.price) ? mg + '%' : ''}</td>
    <td style="text-align:center;white-space:nowrap"><button class="btn sm" onclick="adjQty('${p.id}',-1)">−</button> <b class="${lowp ? 'down' : ''}" style="display:inline-block;min-width:28px">${num(p.qty)}</b> <button class="btn sm" onclick="adjQty('${p.id}',1)">+</button>${lowp ? `<div class="small down">min ${num(p.min)}</div>` : ''}</td>
    <td style="white-space:nowrap"><button class="btn sm" onclick="editPart('${p.id}')">Edit</button> <button class="btn sm" onclick="editOrder(null,{invId:'${p.id}',part:${js(p.name)},supplier:${js(p.supplier || '')},cost:${js(p.cost || '')},addToStock:true})">Order</button> <button class="btn sm" title="Find on eBay" onclick="ebaySearch(${js(partWords(p.name) + (p.sku ? ' ' + p.sku : ''))})">🛒 eBay</button></td></tr>`; }).join('')}</table></div>`;
+}
+function fillPrices() {
+  const list = DB.parts.filter(p => !num(p.price) && partCharge(p.cost)); if (!list.length) return;
+  list.forEach(p => { p.price = partCharge(p.cost).toFixed(2); upsert('parts', p); });
+  render(); toast(`Set ${plural(list.length, 'price')} from your price sheet.`, 'ok', [['Undo', () => { list.forEach(p => { p.price = ''; upsert('parts', p); }); render(); }]]);
 }
 function adjQty(id, d) { const p = DB.parts.find(x => x.id === id); p.qty = num(p.qty) + d; upsert('parts', p); $('#plist').innerHTML = partsBody(); $('#nav').innerHTML = navHTML(); }
 function editPart(id) {
@@ -3401,7 +3406,7 @@ function editPart(id) {
   modal(id ? 'Edit part' : 'Add part', `<form id="pf" class="f" onsubmit="return false"><label class="full">Part name *<input name="name" value="${esc(p.name || '')}" placeholder="e.g. Samsung 870 EVO 500GB SSD"></label>
    <label>Category<input name="cat" list="pcats" value="${esc(p.cat || '')}"><datalist id="pcats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label><label>SKU / part #<input name="sku" value="${esc(p.sku || '')}"></label>
    <label>Qty in stock<input name="qty" type="number" value="${esc(p.qty ?? 0)}"></label><label>Low-stock alert at<input name="min" type="number" value="${esc(p.min ?? 1)}"></label>
-   <label>Cost $<input name="cost" inputmode="decimal" value="${esc(p.cost || '')}"></label><label>Price to customer $<input name="price" inputmode="decimal" value="${esc(p.price || '')}"></label>
+   <label>Cost $<input name="cost" inputmode="decimal" value="${esc(p.cost || '')}"></label><label>Price to customer $<input name="price" inputmode="decimal" value="${esc(p.price || '')}" placeholder="${partCharge(p.cost) ? 'price sheet: ' + money(partCharge(p.cost)) : ''}"></label>
    <label>Supplier<input name="supplier" value="${esc(p.supplier || '')}" list="suppliers"></label><label>Shelf / bin<input name="loc" value="${esc(p.loc || '')}"></label>
    <label class="full">Reorder link<input name="url" value="${esc(p.url || '')}" placeholder="https://…"></label><label class="full">Notes<input name="notes" value="${esc(p.notes || '')}"></label></form>
    <datalist id="suppliers">${suppliers().map(s => `<option value="${esc(s)}">`).join('')}</datalist>`,
@@ -3453,16 +3458,17 @@ function partUses(p) {          // customers who got this part (ticket = certain
   if (PU.m[p.id]) return PU.m[p.id];
   const kind = partKind(p.name), out = [], seenInv = new Set();
   for (const t of DB.tickets) {
-    const ps = (t.parts || []).filter(x => x.invId === p.id), ord = DB.orders.find(o => o.ticketId === t.id && (o.invId === p.id || o.part === p.name));
+    const ps = (t.parts || []).filter(x => x.invId === p.id || (x.order && DB.orders.some(o => o.id === x.order && o.invId === p.id))), ord = DB.orders.find(o => o.ticketId === t.id && (o.invId === p.id || o.part === p.name));
     if (!ps.length && !ord) continue;
     if (t.invno) seenInv.add(String(t.invno));
     out.push({ sure: true, name: t.name, phone: t.phone, dev: devName(t), t: Date.parse(t.pickedUp || t.created) || 0, ref: '#' + t.no, tid: t.id, price: num((ps[0] || {}).price), what: (ps[0] || {}).desc || ord.part });
   }
   if (kind) for (const e of INV) {
-    if (!isRev(e) || seenInv.has(String(e.invno))) continue;
+    if (!isRev(e) || seenInv.has(String(e.invno)) || (p.notGiven || {})[e.id]) continue;
     const dev = devOfInv(e); if (!dev || !partFitsDev(p, dev)) continue;
     const l = e.lines.find(l => isPartLine(l.d) && partKind(l.d) === kind); if (!l) continue;
-    out.push({ sure: false, name: nameFor(e), phone: e.phone, dev, t: e.t, ref: 'Inv ' + (e.invno || '—'), eid: e.id, price: l.p * l.q, what: l.d });
+    const ok = (p.given || {})[e.id];
+    out.push({ sure: !!ok, confirmed: !!ok, name: nameFor(e), phone: e.phone, dev, t: e.t, ref: 'Inv ' + (e.invno || '—'), eid: e.id, price: l.p * l.q, what: l.d });
   }
   return PU.m[p.id] = out.sort((a, b) => b.t - a.t);
 }
@@ -3494,7 +3500,7 @@ function partModal(id) {
     ${uses.length ? `<div class="tablewrap"><table class="t"><tr><th>When</th><th>Customer</th><th>Device</th><th>Ticket / invoice</th><th class="num">Charged</th><th></th></tr>${uses.map(u => `<tr><td data-l="When">${new Date(u.t).toLocaleDateString()}<div class="muted small">${ago(u.t)}</div></td>
       <td data-l="Customer">${custLink(u.name, u.phone, u.name || fmtPhone(u.phone) || '—')}</td><td data-l="Device">${esc(u.dev)}<div class="muted small">${esc(String(u.what).slice(0, 60))}</div></td>
       <td data-l="Ref">${u.tid ? `<a href="#" onclick="closeModal();editTicket('${u.tid}');return false">${esc(u.ref)}</a>` : `<a href="#" onclick="invModal(${js(u.eid)});return false">${esc(u.ref)}</a>`}</td><td class="num">${u.price ? money(u.price) : ''}</td>
-      <td>${u.sure ? '<span class="tag green" title="Taken from stock on this ticket">This part</span>' : `<span class="tag" title="Same kind of part (${esc(kind)}) for a device this part fits — from an older invoice">Likely</span>`} ${partWarr(u.t)}</td></tr>`).join('')}</table></div>`
+      <td>${u.confirmed ? '<span class="tag green" title="You confirmed this invoice used this part">✓ Confirmed</span>' : u.sure ? '<span class="tag green" title="Taken from stock on this ticket">This part</span>' : `<span class="tag" title="Same kind of part (${esc(kind)}) for a device this part fits — from an older invoice">Likely</span> <button class="btn sm" onclick="confirmUse('${p.id}',${js(u.eid)})" title="Say whether this invoice used this part">✓ Was it this one?</button>`} ${partWarr(u.t)}</td></tr>`).join('')}</table></div>`
       : `<div class="muted small">Nobody yet. When you add this part to a ticket from stock, the customer shows here.</div>`}
     <div class="sec-h">🎯 Who could use this (${fits.length})</div>
     <p class="small muted" style="margin-top:0">Past customers with a device this ${esc(kind)} fits. 💬 Text sends a ready-made offer (edit it in Settings › Messages).</p>
@@ -3502,7 +3508,44 @@ function partModal(id) {
       return `<tr><td data-l="Customer"><a href="#" onclick="custModal(${js(c.key)});return false">${esc(c.name || c.phone || '—')}</a>${c.name && c.phone ? `<div class="muted small">${esc(c.phone)}</div>` : ''}</td><td data-l="Device">${esc(dev)}${had ? `<div class="small">got a ${esc(kind)} ${ago(had.t)}</div>` : ''}</td>
       <td data-l="Last visit">${c.last ? ago(c.last) : '—'}</td><td style="white-space:nowrap">${offers[c.key] ? `<span class="tag blue" title="${esc(new Date(offers[c.key]).toLocaleString())}">Texted ${esc(new Date(offers[c.key]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</span> ` : ''}${d.length === 10 ? `<a class="btn sm" href="sms:+1${d}?body=${encodeURIComponent(fillOffer(p, c, dev))}" onclick="partOffer('${p.id}',${js(c.key)})">💬 Text</a>` : ''}</td></tr>`; }).join('')}</table></div>${fits.length > 60 ? `<p class="small muted">Showing the 60 most recent of ${fits.length}.</p>` : ''}`
       : `<div class="muted small">No past customer has a device with a model number in this part's name. Adding the model (e.g. "HP 15-CS0010NR") to the part's name or SKU helps it match.</div>`}`,
-    `<button class="btn" onclick="editPart('${p.id}')">Edit part</button><span class="grow"></span><button class="btn" onclick="closeModal()">Close</button>`, true);
+    `<button class="btn pri" onclick="useOnTicket('${p.id}')">🛠️ Use on a ticket…</button><button class="btn" onclick="editPart('${p.id}')">Edit part</button><span class="grow"></span><button class="btn" onclick="closeModal()">Close</button>`, true);
+}
+/* Putting a stock part on a job from the part's own window, and confirming the "Likely" invoice matches. */
+const sheetPrice = p => num(p.price) || partCharge(p.cost);          // the part's price, else the price sheet's price for its cost
+function useOnTicket(pid) {
+  const p = DB.parts.find(x => x.id === pid); if (!p) return;
+  const recent = t => OPEN.includes(t.status) || (t.status === 'done' && daysSince(t.pickedUp || t.upd || t.created) <= 30);
+  const fit = t => partFitsDev(p, devName(t)) ? 1 : 0;
+  const list = DB.tickets.filter(recent).sort((a, b) => fit(b) - fit(a) || (a.status === 'done') - (b.status === 'done') || b.no - a.no).slice(0, 30);
+  if (!list.length) return toast('No open tickets. Check the device in first, then add the part.', 'err');
+  sheet(`Put "${esc(partWords(p.name).slice(0, 50))}" on which ticket?`, list.map(t => [`#${t.no} ${esc(t.name || fmtPhone(t.phone))} — ${esc(devName(t))}${fit(t) ? ' <span class="tag green">fits</span>' : ''}${t.status === 'done' ? ' <span class="muted small">picked up</span>' : ''}`, () => partToTicket(pid, t.id)]));
+}
+function partToTicket(pid, tid) {
+  const p = DB.parts.find(x => x.id === pid), t = DB.tickets.find(x => x.id === tid); if (!p || !t) return;
+  const before = { parts: JSON.parse(JSON.stringify(t.parts || [])), notes: JSON.parse(JSON.stringify(t.notes || [])), qty: p.qty };
+  const pr = sheetPrice(p);
+  t.parts = [...(t.parts || []), { desc: p.name, cost: p.cost || '', price: pr ? pr.toFixed(2) : '', invId: p.id, ...(num(p.price) ? {} : { pa: true }) }];
+  t.notes = [...(t.notes || []), { t: nowISO(), x: `Part from stock: ${p.name}${pr ? ' (' + money(pr) + ')' : ''}` }];
+  p.qty = num(p.qty) - 1;
+  upsert('tickets', t); upsert('parts', p); PU = { key: '', m: {} };
+  closeModal(true); render();
+  toast(`Added to #${t.no} ${t.name || ''} — ${num(p.qty)} left in stock.`, 'ok', [['Open ticket', () => editTicket(t.id)], ['Undo', () => { t.parts = before.parts; t.notes = before.notes; p.qty = before.qty; upsert('tickets', t); upsert('parts', p); PU = { key: '', m: {} }; render(); toast('Undone.'); }]]);
+}
+function confirmUse(pid, eid) {
+  const p = DB.parts.find(x => x.id === pid), e = INV.find(x => x.id === eid); if (!p || !e) return;
+  const who = `${nameFor(e) || 'this customer'} · invoice #${e.invno || '—'}`;
+  const set = (given, take) => {
+    if (given) { p.given = { ...(p.given || {}), [eid]: { at: nowISO(), stock: take } }; if (p.notGiven) delete p.notGiven[eid]; if (take) p.qty = num(p.qty) - 1; }
+    else p.notGiven = { ...(p.notGiven || {}), [eid]: nowISO() };
+    upsert('parts', p); PU = { key: '', m: {} }; partModal(pid); render();
+    toast(given ? `Confirmed: ${who}${take ? ` — ${num(p.qty)} left in stock` : ''}.` : `Removed ${who} from this part's list.`, 'ok', [['Undo', () => {
+      if (p.given) delete p.given[eid]; if (p.notGiven) delete p.notGiven[eid]; if (given && take) p.qty = num(p.qty) + 1;
+      upsert('parts', p); PU = { key: '', m: {} }; partModal(pid); render(); }]]);
+  };
+  sheet(`Did ${esc(who)} get this part?`, [
+    [`✓ Yes — and take 1 out of stock <span class="muted small">(it came off my shelf; ${num(p.qty)} in stock now)</span>`, () => set(true, true)],
+    [`✓ Yes — stock stays ${num(p.qty)} <span class="muted small">(bought just for them, or already counted)</span>`, () => set(true, false)],
+    ['✕ No, not this part', () => set(false)]]);
 }
 function partStats(p) { const u = partUses(p).length, f = partFits(p).length; return u || f ? `<a href="#" class="small" onclick="partModal('${p.id}');return false">👥 ${u ? plural(u, 'customer') + ' got one' : ''}${u && f ? ' · ' : ''}${f ? 'fits ' + plural(f, 'customer') : ''}</a>` : `<a href="#" class="small muted" onclick="partModal('${p.id}');return false">👥 customers</a>`; }
 function custParts(c) {         // the parts this customer got (tickets + invoice part lines) and parts in stock that fit their devices
@@ -3545,7 +3588,7 @@ function vOrders() {
    <div class="toolbar"><button class="btn pri" onclick="importPurchase()">📥 Import Amazon / eBay purchase</button>${HOSTED ? `<button class="btn" onclick="GM.view='gmail';gmPending().length ? gmailList() : gmailCheck()">📬 Check Gmail${gmPending(GM.list).length ? ` <span class="tag blue">${gmPending(GM.list).length} new</span>` : ''}</button>` : ''}<button class="btn desk-only" title="Uses the eBay → RCR button in Chrome" onclick="GM.view='ebay';gmPending().length ? gmailList() : ebayGet()">🛒 Get eBay purchases${gmPending(EB.list).length ? ` <span class="tag blue">${gmPending(EB.list).length} new</span>` : ''}</button><button class="btn" onclick="editOrder()">+ New order</button><a class="btn" target="_blank" href="${AMZ_ORDERS}">Amazon orders ↗</a><a class="btn" target="_blank" href="${EBAY_ORDERS}">My eBay purchases ↗</a><label class="row small"><input type="checkbox" ${ui.oAll ? 'checked' : ''} onchange="ui.oAll=this.checked;render()"> Show received / cancelled</label></div>
    ${list.length ? `<div class="tablewrap"><table class="t"><tr><th>Part</th><th>Supplier</th><th>For</th><th>Ordered</th><th>ETA</th><th>Tracking</th><th class="num">Cost</th><th>Status</th><th></th></tr>
    ${list.map(o => `<tr><td><b>${esc(o.part)}</b>${num(o.qty) > 1 ? ` ×${num(o.qty)}` : ''}${o.notes ? `<div class="muted small">${esc(o.notes)}</div>` : ''}</td><td>${o.url ? `<a target="_blank" href="${esc(o.url)}">${esc(o.supplier || 'link')}</a>` : isEbay(o.supplier) ? `<a target="_blank" href="${EBAY_ORDERS}" title="Opens your eBay purchase history">${esc(o.supplier)} ↗</a>` : esc(o.supplier || '')}${o.orderNo ?`<div class="muted small">Order ${esc(o.orderNo)}</div>` : ''}</td>
-    <td class="small">${o.ticketId ? `<a href="#" onclick="editTicket('${o.ticketId}');return false">${ticketRef(o.ticketId)}</a>` : o.addToStock ? 'Stock' : ''}</td><td class="small">${fmtDs(o.ordered)}</td>
+    <td class="small">${o.ticketId ? `<a href="#" onclick="editTicket('${o.ticketId}');return false">${ticketRef(o.ticketId)}</a>` : o.addToStock ? 'Stock' : (g => g ? `<span class="muted">Maybe #${g.no} ${esc(g.name || '')}?</span>` : '')(guessTicket(o.part))} <button class="btn sm" title="Which ticket is this part for (or stock)?" onclick="assignOrder('${o.id}')">${o.ticketId || o.addToStock ? '✎' : '🔗 Assign'}</button></td><td class="small">${fmtDs(o.ordered)}</td>
     <td>${o.eta ? (o.eta < today() && !['received', 'cancelled'].includes(o.status) ? `<span class="tag red">${fmtDs(o.eta)} late</span>` : o.eta === today() ? '<span class="tag amber">Today</span>' : fmtDs(o.eta)) : ''}</td>
     <td class="small">${trackLink(o.tracking)}</td><td class="num">${o.cost ? money(num(o.cost) * (num(o.qty) || 1)) : ''}</td>
     <td><select class="inp" style="padding:3px 6px;width:auto" onchange="orderStatus('${o.id}',this.value)">${Object.entries(ORD).map(([k, [l]]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
@@ -3581,15 +3624,50 @@ function saveOrder(id, invId) {
   upsert('orders', rec); closeModal(true);
   if (was !== 'received' && rec.status === 'received') { rec.status = was || 'ordered'; orderStatus(id, 'received'); } else { render(); toast('Order saved'); }
 }
+function assignOrder(oid) {
+  const o = DB.orders.find(x => x.id === oid); if (!o) return;
+  const g = guessTicket(o.part), recv = o.status === 'received';
+  const list = DB.tickets.filter(t => OPEN.includes(t.status) || t.id === o.ticketId || (recv && t.status === 'done' && daysSince(t.pickedUp || t.upd || t.created) <= 30))
+    .sort((a, b) => (b === g) - (a === g) || b.no - a.no).slice(0, 30);
+  sheet(`What is "${esc(String(o.part).slice(0, 50))}" for?`, [
+    ...list.map(t => [`#${t.no} ${esc(t.name || fmtPhone(t.phone))} — ${esc(devName(t))}${t === g ? ' <span class="tag green">best match</span>' : ''}${t.status === 'done' ? ' <span class="muted small">picked up</span>' : ''}`, () => orderFor(oid, t.id), t.id === o.ticketId]),
+    [`📦 Stock <span class="muted small">${recv ? '(adds it to Inventory now)' : '(goes into Inventory when received)'}</span>`, () => orderFor(oid, 'stock'), !o.ticketId && o.addToStock],
+    ['— Nothing (just track it)', () => orderFor(oid, ''), !o.ticketId && !o.addToStock]]);
+}
+function orderFor(oid, to) {
+  const o = DB.orders.find(x => x.id === oid); if (!o) return;
+  const recv = o.status === 'received', wasStock = o.addToStock;
+  o.ticketId = to && to !== 'stock' ? to : ''; o.addToStock = to === 'stock';
+  const t = o.ticketId && DB.tickets.find(x => x.id === o.ticketId);
+  if (recv && o.addToStock && !wasStock) stockFromOrder(o);
+  if (t) {
+    (t.notes = t.notes || []).push({ t: nowISO(), x: `Part ${recv ? 'received' : 'ordered'}: ${o.part}${o.cost ? ' (' + money(num(o.cost)) + ')' : ''}${o.orderNo ? ' — order ' + o.orderNo : ''}` });
+    if (recv) orderToTicketParts(o, t);
+    upsert('tickets', t);
+  }
+  upsert('orders', o); PU = { key: '', m: {} }; render();
+  if (t && !recv && ['checkin', 'diag', 'approval', 'repair'].includes(t.status)) toast(`Linked to #${t.no} ${t.name || ''}.`, 'ok', [['Set to Waiting on Parts', () => setStatus(t.id, 'parts', true)]]);
+  else toast(t ? `Linked to #${t.no} ${t.name || ''}${recv ? ' — added to its parts' : ''}.` : o.addToStock ? (recv ? 'Added to Inventory.' : 'Will go into Inventory when received.') : 'Unlinked.', 'ok');
+}
+function stockFromOrder(o) {
+  let p = DB.parts.find(x => x.id === o.invId) || DB.parts.find(x => x.name.toLowerCase() === String(o.part).toLowerCase());
+  if (!p) p = { id: uid(), name: o.part, qty: 0, min: 1, cost: o.cost, supplier: o.supplier };
+  p.qty = num(p.qty) + (num(o.qty) || 1); o.invId = p.id; upsert('parts', p); toast(`${o.part}: stock is now ${p.qty}`);
+}
+function orderToTicketParts(o, t) {     // a part bought for a job goes on that ticket's parts (once), priced from the sheet, so the invoice gets it
+  const nm = String(o.part).trim().toLowerCase();
+  if ((t.parts || []).some(x => x.order === o.id || String(x.desc || '').trim().toLowerCase() === nm)) return false;
+  const pr = partCharge(o.cost);
+  t.parts = [...(t.parts || []), { desc: o.part, cost: o.cost || '', price: pr ? pr.toFixed(2) : '', pa: true, order: o.id }];
+  return true;
+}
 function orderStatus(id, st) {
   const o = DB.orders.find(x => x.id === id); if (!o) return; const was = o.status; o.status = st;
   if (st === 'received' && was !== 'received') {
     o.receivedOn = today();
-    if (o.addToStock) { let p = DB.parts.find(x => x.id === o.invId) || DB.parts.find(x => x.name.toLowerCase() === o.part.toLowerCase());
-      if (!p) p = { id: uid(), name: o.part, qty: 0, min: 1, cost: o.cost, supplier: o.supplier };
-      p.qty = num(p.qty) + (num(o.qty) || 1); upsert('parts', p); toast(`${o.part}: stock is now ${p.qty}`); }
+    if (o.addToStock) stockFromOrder(o);
     const t = o.ticketId && DB.tickets.find(x => x.id === o.ticketId);
-    if (t) { (t.notes = t.notes || []).push({ t: nowISO(), x: `Part received: ${o.part}` }); upsert('tickets', t);
+    if (t) { const added = orderToTicketParts(o, t); (t.notes = t.notes || []).push({ t: nowISO(), x: `Part received: ${o.part}${added ? ' — added to the ticket\'s parts' : ''}` }); upsert('tickets', t);
       if (t.status === 'parts') { upsert('orders', o); toast(`Part for #${t.no} (${t.name}) arrived.`, '', [['Move to In Repair', () => setStatus(t.id, 'repair')]]); render(); return; } }
   }
   upsert('orders', o); render();
