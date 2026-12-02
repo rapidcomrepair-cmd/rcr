@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261202-081101">
+<meta name="rcr-build" content="20261202-100709">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796220575099">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796227559791">
 </head>
 <body>
 <div id="app">
@@ -4441,7 +4441,8 @@ function fixAmzTails() {
   const imp = DB.orders.filter(o => o.supplier === 'Amazon' && /Amazon order file/.test(o.notes || '')); let n = 0;
   const byNo = {}; imp.forEach(o => (byNo[o.orderNo] = byNo[o.orderNo] || []).push(o));
   for (const L of Object.values(byNo)) {
-    const bad = L.filter(o => { const t = String(o.part || ''); return L.length > 1 && t.length < 80 && !/[A-Z]/.test(t); });   // no capital letter at all = a tail, not a product name if (!bad.length) continue;
+    const bad = L.filter(o => { const t = String(o.part || ''); return L.length > 1 && t.length < 80 && !/[A-Z]/.test(t); });   // no capital letter at all = a tail, not a product name
+    if (!bad.length) continue;          // nothing to repair: must not touch (and re-save) this order or its parts
     const keep = L.filter(o => !bad.includes(o)); if (!keep.length) continue;
     for (const o of bad) {
       const pt = DB.parts.find(x => x.id === o.invId);
