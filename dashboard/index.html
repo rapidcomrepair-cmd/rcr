@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261201-212630">
+<meta name="rcr-build" content="20261201-213159">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796181939897">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796182276637">
 </head>
 <body>
 <div id="app">
@@ -684,6 +684,7 @@ async function pullFromFolder() {           // read the Drive copy and merge it 
     try { await syncRobot(d); } catch (e) { console.warn('RCR Helper log', e); }
     upgradeMsgs();
     try { fixAmzTails(); } catch (e) { console.warn('amazon tails', e); }
+    try { linkOrdersToInventory(); } catch (e) { console.warn('orders → inventory', e); }
     try { wqDedupe(); } catch (e) { console.warn('quote merge', e); }
     await weeklyBackup(d);
     setSync('saved');
@@ -3742,11 +3743,13 @@ function invPartLines(e) { return e.lines.map((l, i) => ({ l, i })).filter(x => 
 function partDeal(p, u) {
   const cost = num(p.cost);
   let charged = 0, lines = [], pick = -1;
-  if (u.tid) { const t = DB.tickets.find(x => x.id === u.tid); const x = t && (t.parts || []).find(y => y.invId === p.id || (y.order && DB.orders.some(o => o.id === y.order && o.invId === p.id))); charged = x ? num(x.price) : num(u.price); }
-  else if (u.eid) { const e = INV.find(x => x.id === u.eid);
-    if (e) { lines = invPartLines(e); const g = (p.given || {})[u.eid], kind = partKind(p.name);
-      const hit = g && g.line != null ? lines.find(x => x.i === +g.line) : lines.find(x => kind && partKind(x.l.d) === kind) || (lines.length === 1 && (!kind || !partKind(lines[0].l.d)) ? lines[0] : null);   // a line for another kind of part isn't this one
-      if (hit) { charged = hit.l.p * hit.l.q; pick = hit.i; } } }
+  const fromInv = e => { lines = invPartLines(e); const g = (p.given || {})[e.id], kind = partKind(p.name);
+    const hit = g && g.line != null ? lines.find(x => x.i === +g.line) : lines.find(x => kind && partKind(x.l.d) === kind) || (lines.length === 1 && (!kind || !partKind(lines[0].l.d)) ? lines[0] : null);   // a line for another kind of part isn't this one
+    if (hit) { charged = hit.l.p * hit.l.q; pick = hit.i; } };
+  if (u.tid) { const t = DB.tickets.find(x => x.id === u.tid); const x = t && (t.parts || []).find(y => y.invId === p.id || (y.order && DB.orders.some(o => o.id === y.order && o.invId === p.id))); charged = x ? num(x.price) : num(u.price);
+    // bought for the ticket but priced only on its invoice (e.g. Dell Pro QCS1250 → #1018 → invoice 2132)
+    if (!charged && t) { const e = t.invId ? INV.find(y => y.id === t.invId) : t.invno ? INV.find(y => String(y.invno) === String(t.invno)) : null; if (e) fromInv(e); } }
+  else if (u.eid) { const e = INV.find(x => x.id === u.eid); if (e) fromInv(e); }
   return { cost, charged, profit: charged ? charged - cost : null, bundled: !charged, lines, pick };
 }
 const dealTxt = d => d.bundled ? `<span class="muted" title="No separate part line on that job — the part was billed with the labor">bundled with labor</span>` : `<b class="${d.profit >= 0 ? 'up' : 'down'}">${d.profit >= 0 ? '+' : '−'}${money(Math.abs(d.profit))}</b>${d.charged ? ` <span class="muted">(${Math.round(d.profit / d.charged * 100)}%)</span>` : ''}`;
@@ -4377,6 +4380,31 @@ function fixAmzTails() {
   }
   if (n) console.info('Merged', n, 'Amazon name tail(s) back into their items');
   return n;
+}
+// Repair (runs on each pull, does nothing once done): every received order gets an Inventory part. Orders from before
+// 2026-12-01 that were bought for a ticket never got one (e.g. Dell Pro QCS1250 for #1018), and stock orders weren't linked
+// by id. A part made here is "used" at 0; when its ticket has an invoice the part is linked to it (p.given) so charged vs
+// cost works. An exact duplicate order row (same order #, part, ticket and cost) is removed.
+function linkOrdersToInventory() {
+  let made = 0, linked = 0, dup = 0; const seen = {};
+  for (const o of [...DB.orders].sort((a, b) => (a.upd || '').localeCompare(b.upd || ''))) {
+    if (o.status === 'received' && o.orderNo && !/order file|purchase file/.test(o.notes || '')) { const k = [o.orderNo, String(o.part).toLowerCase(), o.ticketId || '', num(o.cost)].join('|');
+      if (seen[k]) { if (!o.invId || o.invId === seen[k].invId) { removeRec('orders', o.id); dup++; continue; } } else seen[k] = o; }
+    if (o.status !== 'received' || o.invId) continue;
+    let pt = DB.parts.find(x => x.name.toLowerCase() === String(o.part || '').trim().toLowerCase());
+    if (!pt) {
+      if (o.addToStock) continue;          // a stock order whose part was renamed or deleted: leave it
+      pt = { id: uid(), name: String(o.part || '').trim(), qty: 0, min: 0, used: true, cost: o.cost || '', supplier: o.supplier || '', url: o.url || '', bought: o.ordered || '' };
+      const t = o.ticketId && DB.tickets.find(x => x.id === o.ticketId);
+      const e = t && (t.invId ? INV.find(x => x.id === t.invId) : INV.find(x => String(x.invno) === String(t.invno || '-')));
+      if (e) pt.given = { [e.id]: { at: nowISO(), stock: false } };
+      made++;
+    } else linked++;
+    if (!pt.bought && o.ordered) pt.bought = o.ordered;
+    upsert('parts', pt); o.invId = pt.id; upsert('orders', o);
+  }
+  if (made || linked || dup) { PU = { key: '', m: {} }; PS = { key: '' }; console.info('Orders → Inventory:', made, 'parts made,', linked, 'linked,', dup, 'duplicate rows removed'); }
+  return { made, linked, dup };
 }
 // short display name for an Amazon title ("Patriot P210 256GB SATA 3 2.5 Inch SSD - …, …" → up to the first separator)
 const afShort = t => { const f = afTitle(t), cut = f.split(/\s[|–—-]\s|,\s|\s\(/)[0].trim(); const x = cut.length >= 18 ? cut : f; return x.length > 70 ? x.slice(0, 68).trim() + '…' : x; };
