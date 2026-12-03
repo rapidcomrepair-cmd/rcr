@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261202-100709">
+<meta name="rcr-build" content="20261202-185651">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796227559791">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796259289821">
 </head>
 <body>
 <div id="app">
@@ -2018,11 +2018,11 @@ function custPartInfo() {
   const m = {}, byInv = {}, byTix = {}, invOfTix = {}, linked = {};
   for (const c of customers()) { c.inv.forEach(e => byInv[e.id] = c.key); c.tix.forEach(t => { byTix[t.id] = c.key; if (t.invId) invOfTix[t.id] = t.invId; }); }
   const add = (key, cost, eid) => { if (!key) return; const o = m[key] = m[key] || { cost: 0, n: 0, todo: 0 }; o.cost += cost; o.n++; if (eid) linked[eid] = (linked[eid] || 0) + 1; };
-  const S = sureSets(); let first = '';
+  let first = '';
   for (const p of DB.parts) {                     // only the sure links (no invoice scan): ✓ / ＋ Add a part invoices, and tickets
     const b = partBought(p); if (b && (!first || b < first)) first = b;
     for (const eid of Object.keys(p.given || {})) add(byInv[eid], num(p.cost), eid);
-    for (const tid of S.tix.get(p.id) || []) add(byTix[tid], num(p.cost), invOfTix[tid]);
+    for (const tid of partTix(p)) add(byTix[tid], num(p.cost), invOfTix[tid]);
   }
   // part lines still to assign: only on invoices from your first recorded parts purchase on (the purchase files start Jan 2026)
   const since = first ? Date.parse(first + 'T00:00') - 7 * 864e5 : 0;
@@ -3491,13 +3491,16 @@ function sureSets() {
     DB.tickets.forEach(t => (t.parts || []).forEach(x => { if (x.invId) { ids.add(x.invId); addT(x.invId, t.id); } }));
     DB.orders.forEach(o => { if (o.ticketId) { if (o.invId) { ids.add(o.invId); addT(o.invId, o.ticketId); } names.add(String(o.part || '').toLowerCase()); }
       if (o.invId && o.status !== 'cancelled') units.set(o.invId, (units.get(o.invId) || 0) + (num(o.qty) || 1)); });
-    PS = { key: k, ids, names, tix, units }; }
+    const tixInv = new Map(DB.tickets.map(t => [t.id, t.invId || '']));
+    PS = { key: k, ids, names, tix, units, tixInv }; }
   return PS;
 }
+// The tickets a part is on, leaving out a ticket whose own invoice the part is also linked to: that's one job, counted once.
+const partTix = p => [...(sureSets().tix.get(p.id) || [])].filter(id => !(p.given || {})[sureSets().tixInv.get(id)]);
 const partSure = p => (p.given && Object.keys(p.given).length > 0) || sureSets().ids.has(p.id) || sureSets().names.has(String(p.name || '').toLowerCase());
 // Units: how many you bought (its orders' quantities, + any "I bought another one"); given: tickets it's on + invoices it's linked to.
 // A part bought twice under the same name is one Inventory record with 2 units, so it stays in "Used — who got it?" until both are given.
-const partGivenN = p => Object.keys(p.given || {}).length + ((sureSets().tix.get(p.id) || new Set()).size) || (partSure(p) ? 1 : 0);
+const partGivenN = p => Object.keys(p.given || {}).length + partTix(p).length || (partSure(p) ? 1 : 0);
 const partUnits = p => Math.max(1, (sureSets().units.get(p.id) || 0) + num(p.extraUnits));
 const usedUp = p => num(p.qty) <= 0 && partSure(p) && partGivenN(p) >= partUnits(p);
 const usedUnknown = p => num(p.qty) <= 0 && (p.used || partSure(p) || sureSets().units.has(p.id)) && !usedUp(p);   // at 0 and bought on an order = used          // a past purchase marked used, customer not known yet
