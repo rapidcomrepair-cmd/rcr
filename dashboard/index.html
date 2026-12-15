@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261202-185651">
+<meta name="rcr-build" content="20261215-142128">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1796259289821">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1797365680658">
 </head>
 <body>
 <div id="app">
@@ -686,6 +686,7 @@ async function pullFromFolder() {           // read the Drive copy and merge it 
     try { fixAmzTails(); } catch (e) { console.warn('amazon tails', e); }
     try { linkOrdersToInventory(); } catch (e) { console.warn('orders → inventory', e); }
     try { wqDedupe(); } catch (e) { console.warn('quote merge', e); }
+    try { linkQuotesToTickets(); } catch (e) { console.warn('quotes → tickets', e); }
     await weeklyBackup(d);
     setSync('saved');
     if (JSON.stringify(DB) !== before) { softRender(); gcalSoon(); }
@@ -2685,7 +2686,25 @@ function qCheckin(id) {
   closeModal(true);
   editTicket(null, { name: q.name, phone: fmtPhone(q.phone), email: q.email || '', make: q.make, model: q.model, issue: q.issue, estimate: q.total ? q.total.toFixed(2) : '',
     parts: (q.lines || []).map(l => ({ desc: l.desc, cost: l.cost || '', price: l.price, ...(l.invId ? { invId: l.invId, fresh: true } : {}) })),
-    notes: [{ t: nowISO(), x: `From quote of ${fmtTs(q.created)}: ${money(q.total || 0)}${q.deposit ? ` (deposit ${money(q.deposit)} before ordering)` : ''}${q.ownPart ? ' · customer supplies the part' : ''}` }], quoteId: q.lines && q.lines.length ? q.id : undefined });
+    notes: [{ t: nowISO(), x: `From quote of ${fmtTs(q.created)}: ${money(q.total || 0)}${q.deposit ? ` (deposit ${money(q.deposit)} before ordering)` : ''}${q.ownPart ? ' · customer supplies the part' : ''}` }], quoteId: (DB.quotes || []).some(x => x.id === q.id) ? q.id : undefined });   // any saved quote, priced or not (website requests often aren't)
+}
+// Repair (runs on each pull; does nothing — and saves nothing — once done): an open quote whose customer (same phone) got a
+// ticket checked in after the quote, within 30 days, became that ticket. Before 2026-12-15 only priced quotes were linked on check-in.
+function linkQuotesToTickets() {
+  const taken = new Set((DB.quotes || []).map(q => q.ticketId).filter(Boolean)); let n = 0;
+  for (const q of DB.quotes || []) {
+    if (q.status !== 'open') continue;
+    const ph = digits(q.phone).slice(-10); if (ph.length < 10) continue;
+    const qt = Date.parse(q.created) || 0;
+    const t = DB.tickets.filter(t => !taken.has(t.id) && digits(t.phone).slice(-10) === ph && (Date.parse(t.created) || 0) >= qt - 36e5 && (Date.parse(t.created) || 0) <= qt + 30 * 864e5)
+      .sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0))[0];
+    if (!t) continue;
+    taken.add(t.id); n++;
+    upsert('quotes', { ...q, status: 'ticket', ticketId: t.id, ticketNo: t.no, notes: [...(q.notes || []), { t: nowISO(), x: `Became ticket #${t.no} (linked by phone number)` }] });
+    if (!t.quoteId) upsert('tickets', { ...t, quoteId: q.id });
+  }
+  if (n) console.info('Linked', n, 'open quote(s) to their tickets');
+  return n;
 }
 function quoteStatus(id, s) { const q = (DB.quotes || []).find(x => x.id === id); if (!q) return; upsert('quotes', { ...q, status: s }); render(); toast(s === 'lost' ? 'Marked not interested.' : 'Quote reopened.'); }
 function quoteMenu(id) {
