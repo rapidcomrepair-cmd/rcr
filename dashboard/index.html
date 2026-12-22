@@ -434,7 +434,7 @@
   .pr-tag { border:2px solid #000; border-radius:8px; padding:10px 14px; display:flex; gap:20px; align-items:center; width:4.4in; }
   .pr-tag .big { font-size:34px; font-weight:800; }
 </style>
-<meta name="rcr-build" content="20261215-142128">
+<meta name="rcr-build" content="20261222-140425">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -442,7 +442,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1797365680658">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1797969423034">
 </head>
 <body>
 <div id="app">
@@ -842,6 +842,8 @@ const ui = { tMode: 'board', tFilter: 'open', tTech: '', tq: '', cq: '', cSort: 
   pq: '', pLow: false, oAll: false, aPast: false };
 function go(v) { if (location.hash !== '#' + v) location.hash = v; else render(); }
 window.addEventListener('hashchange', () => render());
+// the Invoice Form's Dashboard button finds this tab by name (office copies only; the web app stays in one tab)
+if (!HOSTED && window.name !== 'rcr-invoice') window.name = 'rcr-dashboard';
 function navHTML() {
   const open = DB.tickets.filter(t => OPEN.includes(t.status)).length, fu = followItems().length,
     low = DB.parts.filter(isLow).length, tdAppts = DB.appts.filter(a => !a.done && a.date === today()).length,

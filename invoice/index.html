@@ -179,7 +179,7 @@
     table.items th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
-<meta name="rcr-build" content="20261215-142128">
+<meta name="rcr-build" content="20261222-140425">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <meta name="theme-color" content="#121a2b">
@@ -187,7 +187,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RCR Shop">
 <meta name="robots" content="noindex">
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1795286933725">
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(function () {});</script><meta name="rcr-src" content="1797969422828">
 </head>
 <body>
 
@@ -1181,6 +1181,8 @@ async function savePdf() {
   try { blob = buildPdf(); } catch (e) { console.error(e); return alert('Could not make the PDF: ' + e.message); }
   let where = '';
   if (dir) { try { await writeFile(dir, name, blob); where = `Saved to ${HOSTED ? 'Google Drive › ' : ''}${dir.name}`; } catch (err) { alert(`Couldn't save the PDF into ${dir.name} (${err.message}).`); } }
+  // no save folder connected, or it couldn't be written: don't lose the PDF
+  if (!where && !HOSTED) { download(name, blob); where = 'Saved to Downloads'; }
   lastPdf = { name, blob };
   const bar = $('#pdfbar');
   $('#pdfmsg').textContent = (where ? '✓ ' + where + ':  ' : '') + name;
@@ -1322,7 +1324,13 @@ if (HOSTED) {                       // web app: Google Drive instead of a picked
   $('#homebtn').hidden = false; $('#homebtn').href = '../dashboard/';
   $('#pdfbtn').hidden = false; document.body.classList.add('hosted');
   if (!SIGNING_IN) { showFolder(); refreshLists().then(firstNumber); }
-} else idb.get('dir').then(h => { dirHandle = h || null; showFolder(); refreshLists().then(firstNumber); });
+} else {
+  // opened from Google Drive as a file (office): same two buttons. Dashboard goes back to the dashboard tab that's already open
+  // (it is named rcr-dashboard; the #home link moves it without a reload), or opens one.
+  $('#homebtn').hidden = false; $('#homebtn').href = '../RCR Dashboard/RCR Dashboard.html#home'; $('#homebtn').target = 'rcr-dashboard';
+  $('#pdfbtn').hidden = false;
+  idb.get('dir').then(h => { dirHandle = h || null; showFolder(); refreshLists().then(firstNumber); });
+}
 
 /* ---- Links from the RCR Dashboard ----
    …Invoice Form….html#ticket=<JSON>   start a new invoice filled in from a repair ticket
